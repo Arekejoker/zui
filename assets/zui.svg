@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 300" role="img" aria-labelledby="name">
+  <title id="name">罪</title>
+  <defs>
+    <linearGradient id="enamel" x1=".35" y1=".18" x2=".57" y2="1">
+      <stop stop-color="#fffdf5"/>
+      <stop offset=".51" stop-color="#fff6fa"/>
+      <stop offset=".86" stop-color="#e6dafa"/>
+      <stop offset="1" stop-color="#ff7eaa"/>
+    </linearGradient>
+    <linearGradient id="blade" x1="0" y1=".8" x2="1" y2=".1">
+      <stop stop-color="#cf065f"/>
+      <stop offset=".41" stop-color="#ff155e"/>
+      <stop offset="1" stop-color="#ff4578"/>
+    </linearGradient>
+    <!-- The three counters, broken crossbars and two descending strokes are hand drawn. -->
+    <path id="glyph" d="
+        M100 28 129 34 207 29 197 32 286 23 312 13 337 30 320 42 289 94 269 101 261 94 129 104 108 113 110 75 115 83 111 55Z
+        M139 54 135 85 161 82 166 52Z M190 50 185 81 209 79 216 48Z M241 46 234 78 270 75 287 41Z
+        M160 119 195 113 186 159 182 169 185 168 175 213 165 237 165 230 148 254 119 274 127 265 91 282 Q137 245 145 210 L157 150 161 143 159 142Z
+        M213 114 245 108 231 181 227 186 230 185 224 222 226 217 213 274 196 293 193 261 199 196 202 193 200 190Z
+        M70 139 93 126 144 123 167 119 164 144 103 151 112 147 76 154 83 146 54 150Z
+        M80 170 159 160 155 182 91 194 97 190 66 194Z
+        M23 234 67 213 159 198 151 218 89 234 104 228 43 246 51 238 15 248Z
+        M224 117 307 106 323 115 304 129 221 140Z
+        M228 156 280 149 269 153 310 145 286 168 217 179Z
+        M214 195 297 189 291 192 329 189 352 207 304 209 313 211 259 213 212 221Z"/>
+    <clipPath id="face"><use xlink:href="#glyph"/></clipPath>
+  </defs>
+  <g fill="url(#blade)">
+    <path d="M0 268 97 208 64 224 260 114 232 135 393 45 320 94 400 54 243 161 264 143 94 238 130 213Z"/>
+    <path d="M17 231 112 181 63 203ZM279 90 378 34 338 61ZM246 166 360 96 331 119ZM46 261 185 183 111 231Z"/>
+  </g>
+  <path fill="#ff286f" d="M60 76h14l-5 7H55zM45 87h10l-4 6H42zM348 151h26l-6 6h-25zM359 163h6l-3 4h-6zM265 245l36-9-14 8zM91 110l-14 2 5-6h9zM317 83l14-17h7zM125 19l43 3-19 2z"/>
+  <use xlink:href="#glyph" transform="translate(-7 9)" fill="#5c123e"/>
+  <use xlink:href="#glyph" transform="translate(-4 5)" fill="#ff246d"/>
+  <use xlink:href="#glyph" transform="translate(2 -2)" fill="#5ee8ea"/>
+  <use xlink:href="#glyph" fill="url(#enamel)"/>
+  <g clip-path="url(#face)">
+    <path fill="#a5a0c8" opacity=".55" d="M132 49 298 34 286 41 139 55ZM113 103 179 89 282 81 310 56 299 92 106 111ZM184 116 159 223 101 284 150 259 176 240 201 113ZM228 126 196 280 198 300 230 266 239 114ZM64 148 176 133 173 146 64 158ZM211 135 311 116 280 140ZM220 213 329 197 360 214 219 229Z"/>
+    <path fill="#1c1229" d="M73 61 149 40 124 51ZM193 21 172 49 177 33ZM288 51 330 34 305 49ZM305 62 258 92 293 79ZM115 88 97 100 104 85ZM210 142 241 115 228 131ZM221 208 211 232 218 222 197 263 225 233ZM62 189 128 177 82 189ZM293 179 280 202 301 183ZM299 210 355 196 334 205ZM146 240 139 261 151 249Z"/>
+    <path fill="#170c27" d="M6 270 372 65 267 132 278 127 114 218 155 190Z"/>
+    <path fill="#ff246b" d="M28 265 361 75 195 175 231 158 123 218Z"/>
+  </g>
+  <path fill="#fff9fa" d="M65 54 164 34 134 43ZM181 24 291 16 245 23ZM24 213 109 198 52 212ZM250 223 306 217 280 222Z"/>
+  <path fill="#64f6ea" d="M96 275 61 291 74 281ZM334 176h18l-6 6h-19zM59 121l-22 3 12-6zM175 270l8-6-5 14-8 6z"/>
+  <path fill="#fff" d="M301 4 303 22 329 24 302 28 294 48 296 29 271 27 297 23Z"/>
+</svg>
