@@ -293,9 +293,9 @@
 
   // ── 3-Choice Roguelite Draft Modal ────────────────────────────────────────
   const builds = [
-    { item: "phantom", weapon: 2, name: "机动近战", hint: "冲刺后贴身出刀，斩掉弹幕可再蓄一刀。搭配烈焰滑步封路。" },
+    { item: "phantom", weapon: 2, name: "机动近战", hint: "挥斩时短暂免疫碰撞，斩掉弹幕可再蓄一刀。" },
     { item: "prism", weapon: 4, name: "弹射连锁 · 新手推荐", hint: "朝敌人开火，音符碰墙会反弹，还能击中附近的敌人。" },
-    { item: "egg_pack", weapon: 0, name: "宠物协同", hint: "点左上角的蛋，孵化伙伴帮你战斗。留到清房再孵化，伙伴更强。" },
+    { item: "egg_pack", weapon: 0, name: "宠物协同", hint: "点左上角的蛋孵化伙伴，可打到平台后的敌人。留到清房孵化更强。" },
   ];
   const maxed = def => (player.souvenirs[def.id] || 0) >= def.max;
   let starterDraft = false;
@@ -1141,7 +1141,7 @@
     }
 
     if (curRoom.props.some(p => p.kind === "supply" && !p.used)) {
-      showToast(touchState.enabled ? "争夺红心 · 7 秒内靠近点补给" : "争夺红心 · 7 秒内靠近按 E", "靠近补给按 E，或先清房。超时后敌人吞食补给，生命 +35。");
+      showToast(touchState.enabled ? "争夺红心 · 7 秒内靠近点补给" : "争夺红心 · 7 秒内靠近按 E", "先拿红心，超时后敌人会吞食补给，生命 +35。");
     } else if (curRoom.type === "secret") {
       showToast("隐藏唱片库", "收集金币与纪念品，从原路返回。");
     }
@@ -1172,6 +1172,14 @@
     astral:   { pool: ["mage", "shield", "sniper", "drone"], filter: "sepia(1) hue-rotate(8deg) saturate(3.2) brightness(1.14)" },
   };
 
+  // Starting health by role. Room layout and waves still decide who appears.
+  const vitality = {
+    kamikaze: [36, 7], drone: [62, 13], hopper: [122, 23], turret: [213, 35],
+    sniper: [112, 22], shield: [224, 34], lust_siren: [135, 26],
+    envy_shade: [146, 28], mage: [126, 24],
+  };
+  const bossHealth = [2650, 3600, 4650, 5600, 6650, 13300];
+  const bossPressure = [68, 84, 101, 116, 130, 142];
   let enemyUid = 1;
   function spawnRoomEnemies(room, waveOverride = null) {
     const f = floor.floorNum;
@@ -1183,11 +1191,11 @@
       room.enemies.push({
         uid: enemyUid++, type: "boss", bossKind: b.bossKind, sinId: b.id,
         x: W * 0.5, y: 82, vx: 58, vy: 0, r: 28,
-        hp: 460 + f * 155, maxHp: 460 + f * 155, cd: f <= 2 ? 0.95 : 1.2, phase: 0, spin: 0,
+        hp: bossHealth[f-1], maxHp: bossHealth[f-1], resilience: bossPressure[f-1], cd: f <= 2 ? 0.95 : 1.2, phase: 0, spin: 0,
         laserWarn: 0, laserAngle: 1.57, flash: 0, chill: 0, stun: 0,
       });
       const boss = room.enemies[0];
-      boss.openingGuard = f >= 3 && f <= 5;
+      boss.openingGuard = f >= 3;
       if (player.rematch) boss.hp = boss.maxHp = Math.round(boss.maxHp * 1.4);
       if (f === 5) boss.copy = favoriteWeapon();
       if (f === 6) {
@@ -1246,17 +1254,18 @@
       if (room.stage && Math.abs(side-player.x) < 146) side += side < W/2 ? 135 : -135;
       const p = perches.length ? perches[(room.stage ? perchIndex : i) % perches.length] : room.platforms[i % room.platforms.length];
       if (kind === "turret" || kind === "sniper" || kind === "mage") perchIndex++;
-      const hpMul = waveOverride ? 1.25 : 1.0;
-      const base = { uid: enemyUid++, sinId: b.id, sinFilter: (kind === "lust_siren" || kind === "envy_shade") ? "" : sinCfg.filter, vx: 0, vy: 0, flash: 0, chill: 0, stun: 0 };
-      if (kind === "drone") room.enemies.push({ ...base, type: "drone", x: side, y: 46 + Math.random() * 76, r: 14, hp: Math.round((30 + f * 9) * hpMul), maxHp: Math.round((30 + f * 9) * hpMul), cd: 1.0 + Math.random() });
-      else if (kind === "hopper") room.enemies.push({ ...base, type: "hopper", x: side, y: FLOOR_Y - 14, r: 13, hp: Math.round((38 + f * 11) * hpMul), maxHp: Math.round((38 + f * 11) * hpMul), cd: 0.8 + Math.random() });
-      else if (kind === "turret") room.enemies.push({ ...base, type: "turret", x: p ? p.x + p.w * 0.5 : side, y: p ? p.y - 16 : FLOOR_Y - 16, r: 16, hp: Math.round((56 + f * 13) * hpMul), maxHp: Math.round((56 + f * 13) * hpMul), cd: 1.4 });
-      else if (kind === "kamikaze") room.enemies.push({ ...base, type: "kamikaze", x: side, y: 56 + Math.random() * 68, r: 13, hp: Math.round((24 + f * 8) * hpMul), maxHp: Math.round((24 + f * 8) * hpMul), cd: 0 });
-      else if (kind === "sniper") room.enemies.push({ ...base, type: "sniper", x: p ? p.x + p.w * 0.5 : side, y: p ? p.y - 18 : FLOOR_Y - 18, r: 14, hp: Math.round((36 + f * 10) * hpMul), maxHp: Math.round((36 + f * 10) * hpMul), cd: 1.8, aimWarn: 0, aimA: 0 });
-      else if (kind === "shield") room.enemies.push({ ...base, type: "shield", x: side, y: FLOOR_Y - 16, r: 15, facing: side > W * 0.5 ? -1 : 1, hp: Math.round((60 + f * 15) * hpMul), maxHp: Math.round((60 + f * 15) * hpMul), cd: 1.5 });
-      else if (kind === "lust_siren") room.enemies.push({ ...base, type: "lust_siren", x: side, y: 48 + Math.random() * 76, r: 15, hp: Math.round((42 + f * 11) * hpMul), maxHp: Math.round((42 + f * 11) * hpMul), cd: 1.2 + Math.random() * 0.7 });
-      else if (kind === "envy_shade") room.enemies.push({ ...base, type: "envy_shade", x: side, y: FLOOR_Y - 16, r: 15, facing: side > W * 0.5 ? -1 : 1, hp: Math.round((52 + f * 13) * hpMul), maxHp: Math.round((52 + f * 13) * hpMul), cd: 1.2 + Math.random() * 0.6, dashCd: 1.6 + Math.random() * 0.8 });
-      else room.enemies.push({ ...base, type: "mage", x: p ? p.x + p.w * 0.5 : side, y: p ? p.y - 22 : 90, r: 15, hp: Math.round((44 + f * 12) * hpMul), maxHp: Math.round((44 + f * 12) * hpMul), cd: 1.5, tpCd: 3.2 });
+      const [initial, growth] = vitality[kind] || vitality.mage;
+      const hp = Math.round((initial + growth * (f-1)) * (waveOverride ? 1.25 : 1));
+      const base = { uid: enemyUid++, hp, maxHp: hp, sinId: b.id, sinFilter: (kind === "lust_siren" || kind === "envy_shade") ? "" : sinCfg.filter, vx: 0, vy: 0, flash: 0, chill: 0, stun: 0 };
+      if (kind === "drone") room.enemies.push({ ...base, type: "drone", x: side, y: 46 + Math.random() * 76, r: 14, cd: 1.0 + Math.random() });
+      else if (kind === "hopper") room.enemies.push({ ...base, type: "hopper", x: side, y: FLOOR_Y - 14, r: 13, cd: 0.8 + Math.random() });
+      else if (kind === "turret") room.enemies.push({ ...base, type: "turret", x: p ? p.x + p.w * 0.5 : side, y: p ? p.y - 16 : FLOOR_Y - 16, r: 16, cd: 1.4 });
+      else if (kind === "kamikaze") room.enemies.push({ ...base, type: "kamikaze", x: side, y: 56 + Math.random() * 68, r: 13, cd: 0 });
+      else if (kind === "sniper") room.enemies.push({ ...base, type: "sniper", x: p ? p.x + p.w * 0.5 : side, y: p ? p.y - 18 : FLOOR_Y - 18, r: 14, cd: 1.8, aimWarn: 0, aimA: 0 });
+      else if (kind === "shield") room.enemies.push({ ...base, type: "shield", x: side, y: FLOOR_Y - 16, r: 15, facing: side > W * 0.5 ? -1 : 1, cd: 1.5 });
+      else if (kind === "lust_siren") room.enemies.push({ ...base, type: "lust_siren", x: side, y: 48 + Math.random() * 76, r: 15, cd: 1.2 + Math.random() * 0.7 });
+      else if (kind === "envy_shade") room.enemies.push({ ...base, type: "envy_shade", x: side, y: FLOOR_Y - 16, r: 15, facing: side > W * 0.5 ? -1 : 1, cd: 1.2 + Math.random() * 0.6, dashCd: 1.6 + Math.random() * 0.8 });
+      else room.enemies.push({ ...base, type: "mage", x: p ? p.x + p.w * 0.5 : side, y: p ? p.y - 22 : 90, r: 15, cd: 1.5, tpCd: 3.2 });
     }
     if (room.stage) {
       for (const e of room.enemies) {
@@ -1302,12 +1311,45 @@
         e.waitAbove = true;
       }
     }
-    const elite = room.enemies.find(e => (f === 1 && e.type === "drone") || (f === 2 && e.type === "shield"));
+    const elite = f <= 2 ? room.enemies.find(e => e.type === (f === 1 ? "drone" : "shield")) :
+      room.enemies.find(e => ["mage", "sniper", "lust_siren", "envy_shade", "turret"].includes(e.type));
     if (elite) {
-      elite.elite = f === 1 ? "饕餮领舞者" : "熔炉重卫";
-      elite.hp = elite.maxHp = Math.round(elite.maxHp * 1.4);
+      elite.elite = f === 1 ? "饕餮领舞者" : f === 2 ? "熔炉重卫" : "精英 · " + enemyName(elite);
+      elite.hp = elite.maxHp = Math.round((500 + (f-1)*140) * (waveOverride ? 1.25 : 1));
+      elite.resilience = 62 + 7*(f-1);
       elite.cd = 1.45;
     }
+  }
+
+  // A short, visible second group keeps wide rooms from ending on the first
+  // burst. Spawn on the open side of the camera, never across a blind drop.
+  function callReinforcements() {
+    if (!curRoom.stage || curRoom.type !== "combat" || curRoom.reinforced) return;
+    curRoom.reinforced = true;
+    const f = floor.floorNum;
+    const side = player.x < view.x + view.w/2 ? 1 : -1;
+    const captain = ["hopper","drone","mage","lust_siren","envy_shade","drone"][f-1];
+    const ground = captain === "hopper" || captain === "envy_shade";
+    const types = [ground && FLOOR_Y > view.y + view.h ? "drone" : captain, "drone", "drone"];
+    for (const [i,type] of types.entries()) {
+      const x = Math.round(player.x + side * [248,167,328][i]);
+      let y = type === "hopper" || type === "envy_shade" ? groundAt(x)-16 :
+        Math.min(groundAt(x)-64, Math.max(view.y+70,player.y-[124,78,172][i]));
+      for (const deck of solidDecks) {
+        if (x>deck.x-16 && x<deck.x+deck.w+16 && y>deck.y-16 && y<deck.y+(deck.h??14)+16)
+          y = deck.y-20;
+      }
+      const hp = i ? 45 + 8*f : 470 + 145*(f-1);
+      const e = { uid:enemyUid++, type, x,y, hp,maxHp:hp, vx:0,vy:0,r:14, facing:-side,
+        sinId:floor.biome.id, flash:0,chill:0,stun:.45,cd:1.2+i*.35,dashCd:1.8,tpCd:3.2 };
+      if (!i) {
+        e.elite = "增援 · " + enemyName(e);
+        e.resilience = 59 + 6*(f-1);
+      }
+      curRoom.enemies.push(e);
+      burstParticles(x,y,"#ffbf65",10,82);
+    }
+    addFloatText(curRoom.enemies[0].x,curRoom.enemies[0].y-40,"最后一波","#ffdb83");
   }
 
   const petKinds = [
@@ -1426,8 +1468,9 @@
     runHook("onFire", shotCtx);
     // Split shots share a growing damage budget, starting with the native pellet count.
     const count = wp.pellets || 1, extra = shotCtx.extraBullets;
-    const budget = count + [0, 0.55, 0.9, 1.12, 1.25][Math.min(extra, 4)];
+    const budget = count + [0, 0.32, 0.55, 0.72, 0.85][Math.min(extra, 4)];
     const shotDmg = Math.max(1, Math.round(st.baseDmg * budget / (count + extra)));
+    const sliced = [];
     const charged = wp.kind === "melee" && player.bladeCharge > 0;
     if (charged) player.bladeCharge = 0;
     const angles = shotCtx.backShot > 0 ? [a0, a0 + Math.PI] : [a0];
@@ -1436,18 +1479,22 @@
       if (wp.kind === "melee") {
         slashes.push({ x: gx, y: gy, angle: baseA, radius: charged ? 62 : 46, life: 0.16, maxLife: 0.16, col: wp.col });
         shake = Math.max(shake, 3.0); CyberAudio.slash();
+        // A target sliced at close range cannot also take every wave in this swing.
         if (baseA === a0) {
           for (let i = enemyBullets.length - 1; i >= 0; i--) {
             if (Math.hypot(enemyBullets[i].x - gx, enemyBullets[i].y - gy) <= 50) { burstParticles(enemyBullets[i].x, enemyBullets[i].y, "#7dffb3", 6, 95); enemyBullets.splice(i, 1); player.bladeCharge = 1.2; addFloatText(gx, gy - 16, "PARRY!", "#7dffb3"); }
           }
-          for (const e of curRoom.enemies) if (Math.hypot(e.x - gx, e.y - gy) <= (charged ? 62 : 46) + e.r) hitEnemy(e, st.baseDmg * (charged ? 1.65 : 1), wp.col, player.souvenirs.nova || 0, player.souvenirs.cryo || 0, player.souvenirs.chain_lightning || 0, true);
+          for (const e of curRoom.enemies) if (Math.hypot(e.x - gx, e.y - gy) <= (charged ? 62 : 46) + e.r) {
+            sliced.push(e.uid);
+            hitEnemy(e, st.baseDmg * (charged ? 1.45 : 1), wp.col, player.souvenirs.nova || 0, player.souvenirs.cryo || 0, player.souvenirs.chain_lightning || 0, true);
+          }
           for (const p of curRoom.props) if (Math.hypot(p.x - gx, (p.y - 12) - gy) <= 48) hitProp(p, st.baseDmg);
           for (const br of curRoom.barricades) if (Math.hypot(br.x + br.w / 2 - gx, br.y + br.h / 2 - gy) <= 50) damageBarricade(br, st.baseDmg);
         }
         const nW = 1 + shotCtx.extraBullets;
         for (let i = 0; i < nW; i++) {
           const a = baseA + (i - (nW - 1) / 2) * 0.16;
-          spawnBulletHelper(gx + Math.cos(a) * 14, gy + Math.sin(a) * 14, a, 275, Math.round(shotDmg * (charged ? 1.1 : 0.65)), "#7dffb3", { r: charged ? 7 : 4.5, pierce: 2, life: charged ? 1.25 : 0.85 });
+          spawnBulletHelper(gx + Math.cos(a) * 14, gy + Math.sin(a) * 14, a, 275, Math.round(shotDmg * (charged ? 1.1 : 0.65)), "#7dffb3", { r: charged ? 7 : 4.5, pierce: 2, life: charged ? 1.25 : 0.85, hitIds: new Set(sliced) });
         }
       } else if (wp.kind === "blackhole") {
         const orb = { x: gx + Math.cos(baseA) * 12, y: gy + Math.sin(baseA) * 12,
@@ -1502,7 +1549,7 @@
       }
     } else if (wp.id === "katana") {
       enemyBullets = []; CyberAudio.dash();
-      for (const e of curRoom.enemies) { slashes.push({ x: e.x, y: e.y, angle: Math.random() * 6, radius: 34, life: 0.22, maxLife: 0.22, col: "#7dffb3" }); hitEnemy(e, st.baseDmg * 2, "#7dffb3", 0, 0, 1, true); }
+      for (const e of curRoom.enemies) { slashes.push({ x: e.x, y: e.y, angle: Math.random() * 6, radius: 34, life: 0.22, maxLife: 0.22, col: "#7dffb3" }); hitEnemy(e, tutState ? 68 : st.baseDmg * 1.25, "#7dffb3", 0, 0, 0, true); }
     } else if (wp.id === "shotgun") {
       CyberAudio.explode();
       for (let i = 0; i < 14; i++) spawnBulletHelper(player.x, player.y - 24, (i / 14) * Math.PI * 2, 260, st.baseDmg * 2, "#ff9b42", { r: 3.5, nova: 1, bouncesLeft: 1 });
@@ -1651,14 +1698,35 @@
     showToast("🔓 霓虹宝箱开启！", "爆出金币、宠蛋与纪念品！"); syncHud();
   }
 
-  // Limit early burst during the first arena warning or the F3–F5 opening attack.
+  // Limit early burst during the first arena warning or the F3–F6 opening attack.
   function arenaGuard(e) {
     return (e.arena?.first && e.arena.warning > 0) ||
       (e.type === "boss" && e.openingGuard && !e.opened);
   }
+  // Integrate diminishing returns over recent raw damage, so splitting a
+  // hit between companions, arcs and direct hits cannot bypass resilience.
+  // Normal attacks below the threshold are unaffected. There is no invulnerability.
   function takeHit(e, damage) {
-    const dealt = arenaGuard(e) ? Math.max(1, Math.round(damage * 0.25)) : damage;
+    if (e.hp <= 0) return 0;
+    let dealt = arenaGuard(e) ? Math.max(1, Math.round(damage * 0.25)) : damage;
+    if (e.resilience) {
+      const k = e.resilience;
+      const before = e.pressure || 0;
+      e.pressure = before + dealt;
+      const effective = x => x <= k ? x : k * (1 + (Math.pow(x/k, .14)-1) / .14);
+      const value = effective(e.pressure) - effective(before) + (e.fraction || 0);
+      dealt = Math.max(1, Math.round(value));
+      e.fraction = Math.max(-.5, value-dealt);
+    }
+    const prev = e.hp;
     e.hp -= dealt;
+    if (e.type === "boss" && e.hp > 0) {
+      const segment = e.maxHp / 5;
+      const crossed = Math.ceil(prev / segment) - Math.ceil(e.hp / segment);
+      // No recurring timer or invulnerability on the boss. Damage crossing
+      // a marked segment is rewarded once, even on a multi-hit attack.
+      if (crossed > 0) restoreShield("破势", crossed);
+    }
     e.flash = 0.11;
     return dealt;
   }
@@ -1680,16 +1748,17 @@
       return;
     }
     const st = getStats(player, WEAPONS[player.weaponIdx]);
-    const feverCrit = combo >= 10 ? 0.20 : 0;
+    const feverCrit = combo >= 10 ? 0.15 : 0;
     const isCrit = Math.random() < Math.min(0.95, st.critChance + feverCrit);
-    const finalDmg = Math.round(dmg * (isCrit ? 2.5 : 1.0) * (cryoLvl > 0 && e.chill > 0 ? 1.25 : 1.0));
+    const finalDmg = Math.round(dmg * (isCrit ? 1.85 : 1.0) * (cryoLvl > 0 && e.chill > 0 ? 1.25 : 1.0));
     const dealt = takeHit(e, finalDmg);
     const dir = Math.sign(bulletVx || e.x - player.x || 1);
     combatFX.hit(e.x - dir*e.r*.45, e.y, col, isCrit, dir);
     // Keep the target under the cursor during the first aiming lesson.
     if (!tutState && e.type !== "boss") {
       const kbDir = bulletVx !== 0 ? Math.sign(bulletVx) : Math.sign(e.x - player.x || 1);
-      e.kbx = (e.kbx || 0) + kbDir * (bypassShield ? 115 : 68);
+      const impulse = e.elite ? 22 : (bypassShield ? 82 : 54);
+      e.kbx = Math.max(-130, Math.min(130, (e.kbx || 0) + kbDir * impulse));
     }
     if (cryoLvl > 0) e.chill = Math.max(e.chill, 1.8 + cryoLvl * 0.6);
     if (isCrit) { CyberAudio.crit(); shake = Math.max(shake, 2.2); } else CyberAudio.hit();
@@ -1698,13 +1767,13 @@
       const rad = 30 + novaLvl * 14;
       if (e.hp > 0) combatFX.burst(e.x, e.y, Math.min(31,rad*.56), "#ff1e97");
       particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.16, maxLife: 0.16, ringRad: rad, col: "#ff1e97" });
-      for (const oe of curRoom.enemies) if (oe !== e && Math.hypot(oe.x - e.x, oe.y - e.y) <= rad + oe.r) { takeHit(oe, 10 + novaLvl * 8); }
+      for (const oe of curRoom.enemies) if (oe !== e && Math.hypot(oe.x - e.x, oe.y - e.y) <= rad + oe.r) { takeHit(oe, Math.min(8 + novaLvl * 5, Math.ceil(finalDmg * .6))); }
     }
     if (chainLvl > 0) {
       let jumps = 0;
       for (const oe of curRoom.enemies) {
         if (oe !== e && jumps < 1 + chainLvl && Math.hypot(oe.x - e.x, oe.y - e.y) < 120) {
-          jumps++; takeHit(oe, Math.round(finalDmg * 0.55));
+          jumps++; takeHit(oe, Math.ceil(finalDmg * 0.36));
           combatFX.hit(oe.x, oe.y, "#5ceeff");
           lightnings.push({ x1: e.x, y1: e.y, x2: oe.x, y2: oe.y, life: 0.14, col: "#5ceeff" });
         }
@@ -1727,7 +1796,7 @@
       player.coins -= lost;
       addFloatText(player.x, player.y - 60, "契约 −" + lost + " 金币", "#ffe36e");
     }
-    player.invuln = 0.95; player.hurtFlash = 0.22; shake = Math.max(shake, 6.5); hitstop = 0.05; combo = 1;
+    player.invuln = curRoom?.type === "boss" ? 1.45 : 1.1; player.hurtFlash = 0.22; shake = Math.max(shake, 6.5); hitstop = 0.05; combo = 1;
     const blocked = player.ward || player.shield > 0;
     player.impactColor = blocked ? "#35e6ff" : "#ff285c";
     if (blocked) CyberAudio.shield(); else CyberAudio.hurt();
@@ -2008,7 +2077,8 @@
   }
 
   function roomGoal(touch) {
-    const title = (Story.practice ? "试玩 · " : "") + "F" + floor.floorNum + " · " + (curRoom.stage?.name || roomNames[curRoom.type] || "探索");
+    const wave = curRoom.stage && curRoom.type === "combat" && !curRoom.cleared ? (curRoom.reinforced ? " · 2/2" : " · 1/2") : "";
+    const title = (Story.practice ? "试玩 · " : "") + "F" + floor.floorNum + " · " + (curRoom.stage?.name || roomNames[curRoom.type] || "探索") + wave;
     if (floorPortal) return showGoal("本层完成", "走到发光的传送门，进入下一层");
     if (curRoom.type === "freight" && nextDoor === "U" && activeAction?.side !== "U")
       return showGoal(title, "站上中央货梯 · 到顶后" + (touch ? "点进门" : "按 E 进门"));
@@ -2962,9 +3032,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
         e.facing = Math.sign(player.x - e.x) || e.facing;
         e.x += e.facing * 38 * dt;
       } else {
-        const goal = player.x < W / 2 ? 155 : W - 155;
+        const goal = player.x < view.x+view.w/2 ? view.x+155 : view.x+view.w-155;
         e.x += (goal - e.x) * dt;
-        e.y += ((curRoom.stage ? FLOOR_Y - 250 : 80) - e.y) * dt;
+        e.y += ((curRoom.stage ? Math.min(groundAt(e.x)-72,view.y+152) : 80) - e.y) * dt;
       }
       return;
     }
@@ -3048,7 +3118,16 @@ ${wp.skillName} · ${wp.skillDesc}`;
     }
   }
 
+  function restoreShield(label, amount) {
+    const gain = Math.min(amount, player.maxShield - player.shield);
+    if (gain <= 0) return;
+    player.shield += gain;
+    addFloatText(player.x, player.y-50, label + " +" + gain + " 盾", "#7bfff5");
+    syncHud();
+  }
+
   function recordKill(e) {
+    if (e.elite && curRoom.type === "combat") restoreShield("精英击破", 1);
     kills++; combo = Math.min(18, combo + 1); comboTimer = 3.2;
     score += (e.type === "boss" ? 2500 : e.type === "lust_clone" ? 80 : 130) * combo; lastKillPos = { x: e.x, y: e.y };
     shake = Math.max(shake, e.type === "boss" ? 12 : 4); hitstop = e.type === "boss" ? 0.08 : 0.02;
@@ -3092,6 +3171,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       showRunCard(true);
       return;
     }
+    player.hp = Math.min(player.maxHp, player.hp + 2);
     for (let k = 0; k < 6; k++) spawnLootDrop(boss.x, boss.y, "coin");
     spawnLootDrop(boss.x, boss.y, "egg");
     const picks = [...SOUVENIRS].sort(() => Math.random() - 0.5).slice(0, 2);
@@ -3172,6 +3252,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
     const biome = floor.biome;
     stepMarks(dt);
+    for (const e of curRoom.enemies) if (e.pressure) e.pressure *= Math.exp(-dt);
     const wp = WEAPONS[player.weaponIdx], st = getStats(player, wp);
     const inFever = combo >= 10;
     if (elFeverPill) elFeverPill.classList.toggle("show", inFever);
@@ -3588,8 +3669,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (pet.cd <= 0 && curRoom.enemies.length > 0) {
           let best = curRoom.enemies[0], bd = 1e9;
           for (const e of curRoom.enemies) { const d = Math.hypot(e.x - pet.x, e.y - pet.y); if (d < bd) { bd = d; best = e; } }
-          pet.cd = pet.kind === "dragon" ? 0.95 : 0.60;
-          spawnBulletHelper(pet.x, pet.y, Math.atan2(best.y - pet.y, best.x - pet.x), 240, (pet.kind === "dragon" ? 16 : 9) * (pet.evolved ? 1.5 : 1), pet.col, { petShot: true, r: pet.kind === "dragon" ? 3.5 : 2.5, nova: pet.kind === "dragon" ? 1 : 0, homing: 1 });
+          pet.cd = pet.kind === "dragon" ? 0.82 : 0.48;
+          spawnBulletHelper(pet.x, pet.y, Math.atan2(best.y - pet.y, best.x - pet.x), 240, (pet.kind === "dragon" ? 19 : 13) * (pet.evolved ? 1.5 : 1), pet.col, { petShot: true, r: pet.kind === "dragon" ? 3.5 : 2.5, nova: pet.kind === "dragon" ? 1 : 0, homing: 1 });
         }
       }
     }
@@ -3667,7 +3748,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const x0=b.x, y0=b.y;
       b.x += b.vx * dt; b.y += b.vy * dt;
       let hitWall = false;
-      const deck = blockingDeck(x0,y0,b.x,b.y);
+      const deck = !b.petShot && blockingDeck(x0,y0,b.x,b.y);
       if (deck) {
         if (y0<deck.y || y0>deck.y+(deck.h ?? 14)) b.vy *= -1;
         else b.vx *= -1;
@@ -3676,7 +3757,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       if (b.x < WALL_L || b.x > WALL_R) { b.vx = -b.vx; b.x = Math.max(WALL_L, Math.min(WALL_R, b.x)); hitWall = true; }
       if (b.y < 14 || b.y > groundAt(b.x)) { b.vy = -b.vy; b.y = Math.max(14, Math.min(groundAt(b.x), b.y)); hitWall = true; }
       if (hitWall) {
-        if ((b.bouncesLeft || 0) > 0) { b.bouncesLeft--; b.hitIds.clear(); b.dmg = Math.round(b.dmg * 1.2); CyberAudio.bounce(); burstParticles(b.x, b.y, b.col, 4, 65); }
+        if ((b.bouncesLeft || 0) > 0) { b.bouncesLeft--; b.hitIds.clear(); b.dmg = Math.round(b.dmg * 1.10); CyberAudio.bounce(); burstParticles(b.x, b.y, b.col, 4, 65); }
         else { burstParticles(b.x, b.y, b.col, 5, 60); bullets.splice(i, 1); continue; }
       }
       let consumed = false;
@@ -3698,7 +3779,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (Math.hypot(b.x - e.x, b.y - e.y) <= e.r + b.r) {
           b.hitIds.add(e.uid);
           const before = e.hp;
-          hitEnemy(e, b.dmg, b.col, b.nova || 0, b.cryo || 0, b.chain || 0, b.isRail || b.isNote, b.vx);
+          hitEnemy(e, b.dmg, b.col, b.nova || 0, b.cryo || 0, b.chain || 0, b.isRail || b.isNote || b.petShot, b.vx);
           if (b.petShot) player.petDamage = (player.petDamage || 0) + Math.max(0, before - Math.max(0, e.hp));
           burstParticles(b.x, b.y, b.col, 6, 85);
           if (b.pierce > 0) b.pierce--; else { consumed = true; break; }
@@ -3724,7 +3805,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
           finishBoss(e);
           return;
         }
-        curRoom.enemies.splice(i, 1); syncHud(); continue;
+        curRoom.enemies.splice(i, 1);
+        if (!curRoom.enemies.length) callReinforcements();
+        syncHud(); continue;
       }
 
       if (e.waitAbove) {
@@ -3740,7 +3823,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (e.type === "mage") e.tpCd = Math.max(e.tpCd, .5);
       }
       const dx = player.x - e.x, dy = (player.y - 24) - e.y, dist = Math.max(1, Math.hypot(dx, dy));
-      if (e.elite) {
+      if (e.elite && (e.type === "drone" || e.type === "shield")) {
         stepElite(e, dt * spdMul);
       } else if (e.type === "drone" && tutState) {
         // Practice targets wait for the player instead of chasing or firing.
@@ -3927,7 +4010,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
             burstParticles(e.x, e.y, "#35e6ff", 16, 120); e.x = pt[0]; e.y = pt[1];
           }
           if (e.phase === 0) {
-            e.cd = raged ? 0.9 : 1.15;
+            e.cd = raged ? 1.65 : 2.25;
             if (e.bossKind === "boss_dragon") {
               // F6 Greed Signature: Twin Counter-Rotating Gold & Violet Treasury Spiral!
               const n = raged ? 12 : 8;
@@ -3959,7 +4042,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
               for (let k = 0; k < n; k++) { const a = e.spin + (k / n) * Math.PI * 2; enemyBullets.push({ source: enemyName(e) + " · 弹幕", x: e.x, y: e.y, vx: Math.cos(a) * 108, vy: Math.sin(a) * 108, r: 3.5, col }); }
             }
           } else if (e.phase === 1) {
-            e.cd = raged ? 1.05 : 1.25;
+            e.cd = raged ? 1.85 : 2.4;
             if (e.bossKind === "boss_skull") {
               // F1 Gluttony Signature: 3 Bouncing Neon Feast Bombs!
               for (const bvx of [-110, 0, 110]) {
@@ -4002,7 +4085,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
               e.rain = null;
             }
           } else {
-            e.cd = 1.4;
+            e.cd = 2.1;
             const a = e.laserAngle, x1 = e.laserX, y1 = e.laserY;
             beams.push({ x1, y1, x2: x1 + Math.cos(a) * 420, y2: y1 + Math.sin(a) * 420, col: biome.accent1, life: 0.25, maxLife: 0.25, width: 9 });
             const pdx = player.x - x1, pdy = (player.y - 24) - y1;
@@ -4027,7 +4110,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
           e.vx=0;
         }
       }
-      if (Math.hypot(player.x - e.x, (player.y - 24) - e.y) < e.r + 10) damagePlayer(1, enemyName(e) + " · 碰撞");
+      const parrying = player.poseTime > .24 && WEAPONS[player.weaponIdx].kind === "melee";
+      if (!parrying && Math.hypot(player.x - e.x, (player.y - 24) - e.y) < e.r + 10) damagePlayer(1, enemyName(e) + " · 碰撞");
     }
 
     if (activeBoss) {

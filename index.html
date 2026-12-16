@@ -584,7 +584,8 @@
     #hud.fighting #boss-bar-wrap { width:clamp(200px,36cqw,400px); padding: 5px 8px; border-color: var(--sin); }
     #boss-bar-wrap .boss-label { color:#fff; letter-spacing:.3px; font-size:12px; }
     #boss-bar-bg { position:relative; }
-    #boss-bar-bg::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:2px; background:#140e22; }
+    #boss-bar-bg::before { content:""; position:absolute; inset:0; background:repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), #140e22 calc(20% - 2px) 20%); }
+    #boss-bar-bg::after { content:""; position:absolute; left:50%; top:0; width:2px; height:3px; background:white; }
     #boss-bar-fill { background:linear-gradient(90deg,var(--sin),#ffdaae); }
     #boss-cue { color:#ffdc85; font-size:12px; text-align:center; font-weight:bold; margin-top:3px; }
     #boss-cue:empty { display:none; }
@@ -777,7 +778,7 @@
 
         <div class="hud-center">
           <div id="goal" role="status" hidden><span id="goal-title"></span><span id="goal-text"></span></div>
-          <div id="fever-pill">🔥 PRIDE FEVER · 射速 +35% · 暴击 +20%</div>
+          <div id="fever-pill">🔥 PRIDE FEVER · 射速 +35% · 暴击 +15%</div>
           <div id="boss-bar-wrap">
             <div class="boss-label" id="boss-label">BOSS // 虚荣代行者</div>
             <div id="boss-bar-bg"><div id="boss-bar-fill"></div></div>
@@ -868,7 +869,7 @@
             <b>🗺️ 地牢探索目标</b><br/>
             • 跟着薄荷绿门框找领主。左右门直接走入，上下门靠近后按 <b>E</b> 或点「进门」。有绿箭头时站上去跳到上门，也可借平台或货梯上楼。<br/>
             • 清房后点<b>小地图</b>传送。金色小箱标记第一层未取补给，暂停可选「返回」<br/>
-            • 每清 2 间战斗房自动弹<b>三选一神装</b>，连击 x10 触发<b>🔥傲慢狂热</b>！
+            • 战斗房分两波，每清 2 间可选强化。击败精英或打掉领主一格血条，护盾 +1。领主与精英会抵抗连续爆发。
           </div>
           <div class="guide-box">
             <b>⚖️ 智慧 vs 愤怒（3 大真结局）</b><br/>
@@ -1075,13 +1076,13 @@
   </div>
   <script src="./audio.js?v=a44ec7a2a092"></script>
   <script src="./story.js"></script>
-  <script src="./souvenirs.js"></script>
+  <script src="./souvenirs.js?v=da7a0000ce52"></script>
   <script src="./dungeon.js"></script>
   <script src="./boss-art.js"></script>
   <script src="./title-scene.js"></script>
   <script src="./street-art.js"></script>
   <script src="./hero-pose.js?v=a97ef522f411"></script>
   <script src="./combat-fx.js?v=6ec5a8045f61"></script>
-  <script src="./game.js?v=6b4a2752c6f5"></script>
+  <script src="./game.js?v=7b3bc7c5aaad"></script>
 </body>
 </html>

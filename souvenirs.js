@@ -22,7 +22,7 @@ window.CyberArsenal = (() => {
     {
       id: "katana", key: "3", name: "赛博光刃", iconSheet: 0, iconIdx: 14,
       col: "#7dffb3", rgb: [0.49, 1.0, 0.70],
-      fireRate: 0.26, speed: 0, dmg: 34, spread: 0, pierce: 99, kind: "melee",
+      fireRate: 0.26, speed: 0, dmg: 26, spread: 0, pierce: 99, kind: "melee",
       desc: "斩碎弹幕，冲刺或招架后强化下一刀与远程剑气",
       skillName: "次元瞬闪居合", skillCd: 6.5, skillDesc: "瞬间清屏弹幕并对全房敌人发动连锁次元斩！",
     },
@@ -64,7 +64,7 @@ window.CyberArsenal = (() => {
     },
     {
       id: "arc_bounce", max: 2, scope: "弹体", iconSheet: 0, iconIdx: 2, name: "电弧弹射", col: "#ffe36e", price: 13,
-      desc: "每级多反弹 2 次，撞墙增伤 20%，反弹后可再次命中。",
+      desc: "每级多反弹 2 次，撞墙增伤 10%，反弹后可再次命中。",
       onBulletSpawn(b, lvl) { b.bouncesLeft = (b.bouncesLeft || 0) + lvl * 2; },
     },
     {
@@ -84,7 +84,7 @@ window.CyberArsenal = (() => {
     },
     {
       id: "overclock", max: 3, scope: "主武器", iconSheet: 0, iconIdx: 6, name: "超频核心", col: "#ff9b42", price: 15,
-      desc: "每级射速 +24%、弹速 +16%、伤害 +10%，获得 1 护盾。",
+      desc: "每级射速 +18%、弹速 +16%、伤害 +6%，获得 1 护盾。",
       onAcquire(api) { api.player.shield = Math.min(api.player.maxShield, api.player.shield + 1); },
     },
     {
@@ -115,10 +115,10 @@ window.CyberArsenal = (() => {
     },
     {
       id: "giant", max: 2, scope: "弹体", iconSheet: 0, iconIdx: 10, name: "巨型等离子", col: "#ffa6f2", price: 16,
-      desc: "每级弹体半径 +40%、伤害 +38%。黑洞扩大伤害范围。",
+      desc: "每级弹体半径 +40%、伤害 +22%。黑洞扩大伤害范围。",
       onBulletSpawn(b, lvl) {
         b.r = (b.r || 2.5) * (1 + lvl * 0.40);
-        b.dmg = Math.round(b.dmg * (1 + lvl * 0.38));
+        b.dmg = Math.round(b.dmg * (1 + lvl * 0.22));
       },
     },
     {
@@ -171,7 +171,7 @@ window.CyberArsenal = (() => {
     },
     {
       id: "crit_visor", max: 3, scope: "命中", iconSheet: 1, iconIdx: 7, name: "赛博暴击镜", col: "#ffea5c", price: 17,
-      desc: "+24% 概率触发 2.5 倍金色闪电暴击！",
+      desc: "每级增加 14% 概率触发 1.85 倍金色闪电暴击！",
     },
     {
       id: "orbital_saw", max: 3, scope: "近身", iconSheet: 1, iconIdx: 8, name: "轨道霓虹锯", col: "#ff4287", price: 17,
@@ -205,13 +205,13 @@ window.CyberArsenal = (() => {
     const pact = devilLvl > 0 ? 0.35 + (devilLvl > 1 ? 0.15 : 0) : 0;
     const hoard = hoardBonus(player);
     const stance = player.choices?.includes("f3_f") ? (player.onGround ? 0.2 : -0.15) : 0;
-    const dmgMul = (1 + oc * 0.10 + gold + pact + hoard) * (1 + stance) * (player.counterTime > 0 ? 1.3 : 1);
+    const dmgMul = (1 + oc * 0.06 + gold + pact + hoard) * (1 + stance) * (player.counterTime > 0 ? 1.3 : 1);
     return {
       moveSpeed: 138 * (1 + thr * 0.12) * (player.landingSlow > 0 ? 0.75 : 1),
-      fireInterval: Math.max(0.045, weapon.fireRate / ((1 + oc * 0.24) * overdriveMul)),
+      fireInterval: Math.max(0.045, weapon.fireRate / ((1 + oc * 0.18) * overdriveMul)),
       bulletSpeed: weapon.speed * (1 + oc * 0.16),
       baseDmg: Math.round(weapon.dmg * dmgMul * (player.feastTime > 0 ? 1.5 : 1)),
-      critChance: Math.min(0.90, 0.06 + critLvl * 0.24 + extraCrit),
+      critChance: Math.min(0.90, 0.06 + critLvl * 0.14 + extraCrit),
       magnetRadius: 44 + (player.souvenirs.magnet || 0) * 150,
       coinBonus: 1 + (player.souvenirs.magnet || 0) * 0.5,
     };
