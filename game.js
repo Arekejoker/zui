@@ -2,6 +2,10 @@
 
 (() => {
   const CELL = 64, FOOT_Y = 58, WALL_L = 22, LEFT_LIMIT = WALL_L + 10;
+  // The standing hero spans atlas rows 2..58, with row 58 on the floor.
+  const STANDING_HEIGHT = FOOT_Y - 2 + 1;
+  // First opaque row in each cameo cell. All three end on the last row.
+  const cameoTop = { dzyNpc: 12, iskNpc: 12, luojiuyueNpc: 16 };
   // Legacy rooms, close-up encounters and the tutorial keep their original coordinates.
   let W = 480, H = 270, FLOOR_Y = 236, WALL_R = W - 22, RIGHT_LIMIT = WALL_R - 10;
   const view = { x:0, y:0, w:480, h:270, scale:2 };
@@ -5158,9 +5162,11 @@ ${wp.skillName} · ${wp.skillDesc}`;
         else if (altar === p.kind) tag("已选择", 50, "#8994b0");
       } else if (p.kind === "cameo_npc") {
         const cm = Story.CAMEOS[p.cameoId] || Story.CAMEOS.dzy;
-        const bob = Math.round(Math.sin(time * 2.8 + px) * 1);
-        const spImg = IMGS[cm.spriteKey] || IMGS.dzyNpc;
-        ctx.drawImage(spImg, 0, 0, 64, 64, px - 32, py - 62 + bob, 64, 64);
+        const top = cameoTop[cm.spriteKey] ?? cameoTop.dzyNpc;
+        const height = CELL - top;
+        const halfWidth = Math.round(CELL * STANDING_HEIGHT / height / 2);
+        ctx.drawImage(IMGS[cm.spriteKey] || IMGS.dzyNpc, 0, top, CELL, height,
+          px - halfWidth, py + 1 - STANDING_HEIGHT, 2 * halfWidth, STANDING_HEIGHT);
         if (!focused && !tutState?.done) {
           const high = touchState.enabled && px > 340 && py === FLOOR_Y && !tutState;
           tag(cm.name + (p.gifted ? "" : " · 可对话"), high ? 104 : 64, cm.col);
