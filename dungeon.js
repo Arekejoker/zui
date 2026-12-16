@@ -419,7 +419,7 @@ window.CyberDungeon = (() => {
 
   function keyOf(gx, gy) { return `${gx},${gy}`; }
 
-  function generateFloor(floorNum, souvenirPool, { classic = false, event = null, echo = false, showcase = false } = {}) {
+  function generateFloor(floorNum, souvenirPool, { classic = false, guidedStart = false, event = null, echo = false, showcase = false } = {}) {
     const branching = floorNum <= 2 && !classic;
     const biome = getBiome(floorNum);
     const targetRooms = Math.min(13, 11 + Math.floor(floorNum / 2));
@@ -486,11 +486,14 @@ window.CyberDungeon = (() => {
       const route = [start];
       // Practice previews need the boss exit to continue along the same
       // axis as the sample. A reverse turn would overwrite the last room.
+      // In a new adventure the bar has a single, walkable exit. Random
+      // branches begin after the first fight. Saved maps keep their own doors.
+      const guided = guidedStart && floorNum === 1 && !showcase;
       const axes = showcase ? [dirs[floorNum === 2 ? 2 : 0]]
-        : [pick(dirs.slice(0, 2)), pick(dirs.slice(2))];
+        : [guided ? dirs[0] : pick(dirs.slice(0, 2)), pick(dirs.slice(2))];
       const fights = pick([2, 3]);
       for (let n = 1; n <= fights; n++) {
-        const room = attach(route.at(-1), pick(axes), "combat", "");
+        const room = attach(route.at(-1), guided && n === 1 ? dirs[0] : pick(axes), "combat", "");
         room.routeStep = n;
         route.push(room);
       }
@@ -528,9 +531,9 @@ window.CyberDungeon = (() => {
         used.add(base);
       }
       for (const type of branches) {
-        const open = slots(route);
+        const open = slots(guided ? route.slice(1) : route);
         const fresh = open.filter(({base}) => !used.has(base));
-        const {base, d} = pick(fresh.length ? fresh : open.length ? open : slots([...rooms.values()].filter(r => r !== bossRoom)));
+        const {base, d} = pick(fresh.length ? fresh : open.length ? open : slots([...rooms.values()].filter(r => r !== bossRoom && (!guided || r !== start))));
         used.add(base);
         attach(base, d, type, labels[type]);
       }
@@ -802,24 +805,10 @@ window.CyberDungeon = (() => {
       gx: 0, gy: 0, dist: 0, key: "0,0",
       type: "tutorial", visited: true, cleared: true,
       doors: { L: null, R: null, U: null, D: null },
-      platforms: [
-        { x: 108, y: 178, w: 92, col: biome.accent2 },
-        { x: 266, y: 164, w: 110, col: biome.accent1 },
-      ],
-      movers: [], conveyors: [], crumblers: [],
-      lasers: [{ x1: 224, y1: 146, x2: 224, y2: FLOOR_Y - 2, period: 3.2, duty: 0.45, phase: 0.2 }],
-      barricades: [], hazards: [],
-      props: [
-        { kind: "crate", x: 304, y: 164, hp: 14 },
-        { kind: "barrel", x: 344, y: 164, hp: 14 },
-        { kind: "cameo_npc", cameoId: "dzy", x: 382, y: FLOOR_Y, gifted: false, hp: 999 },
-      ],
-      secretWall: { side: "R", opened: false },
-      shopItems: [], pedestals: [], pickups: [],
-      enemies: [], spawned: true,
-      challenge: null, piano: null,
-      tutBeacon: { x: 154, y: 178, hit: false },
-      signText: "F0 // 新手实战训练廊道",
+      platforms: [], movers: [], conveyors: [], crumblers: [], lasers: [],
+      barricades: [], hazards: [], props: [], secretWall: null,
+      shopItems: [], pedestals: [], pickups: [], enemies: [], spawned: true,
+      challenge: null, piano: null, signText: "操作练习",
       skylineSeed: 7,
     };
     rooms.set("0,0", tut);

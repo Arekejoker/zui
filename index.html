@@ -680,6 +680,18 @@
     }
     #goal-title { color:#66e9dd; font-size:11px; font-weight:700; letter-spacing:1px; }
     #goal-text { color:#fff; font-weight:700; }
+    #first-door {
+      position:absolute; right:2.5%; top:39%; z-index:8; pointer-events:auto;
+      display:flex; align-items:center; gap:10px; cursor:pointer;
+      color:#092221; background:#7cffde; border:2px solid #d3fff7; border-radius:6px;
+      box-shadow:0 3px 0 #147664, 0 0 18px #46eadb4a;
+      padding:7px 13px; min-height:42px; font:900 clamp(13px,1.65cqw,19px)/1.2 system-ui,sans-serif;
+    }
+    #first-door:hover, #first-door:focus-visible { background:white; outline:2px solid #27d3b8; }
+    #first-door:active { transform:translateY(2px); box-shadow:none; }
+    #stage-wrap:has(#touch-controls.active) #first-door { top:32%; }
+    #first-door[data-side="L"] { right:auto; left:2.5%; flex-direction:row-reverse; }
+    #first-door b {font-size:1.25em}
     #action-prompt {
       position:absolute; z-index:7; transform:translate(-50%, -100%); width:max-content;
       background:#111020fa; border:2px solid #7cffde; border-radius:8px;
@@ -703,6 +715,9 @@
     #hud .wp-slot { min-height:28px; font-size:11px; }
     #hud:not(.fighting) ~ #toast { top:auto; bottom:8px; max-width:48%; border:1px solid #5d5273; box-shadow:none; }
     #hud.training ~ #toast {display:none}
+    #touch-controls.over-hero .joy-base { background:#100c221a; }
+    #touch-controls.over-hero .joy-knob { opacity:.25; }
+    #touch-controls.first-fight .fire { border-color:#7cffde; box-shadow:0 0 10px #7cffde80; }
     #touch-controls [data-act="interact"]:disabled { opacity:.55; }
     #touch-controls [data-act="interact"]:enabled { background:#7cffde; color:#102038; border-color:white; }
     #hud.training ~ #touch-controls .touch-actions {
@@ -711,12 +726,11 @@
     #hud.training ~ #touch-controls .t-btn { width:43px; height:43px; }
     #hud.training ~ #touch-controls .fire { grid-column:span 2 !important; font-size:0; height:34px; }
     #hud.training ~ #touch-controls .fire::after { content:"按住连射"; font-size:12px; }
-    #hud.training ~ #touch-controls [data-act="bomb"] { display:none; }
-    #hud.training ~ #touch-controls [data-act="weapon"] { display:none; }
-    #hud.training ~ #touch-controls[data-lesson="weapon"] [data-act="weapon"] { display:flex; }
-    #hud.training ~ #touch-controls[data-lesson="jump"] [data-act="jump"],
-    #hud.training ~ #touch-controls[data-lesson="dash"] [data-act="dash"],
-    #hud.training ~ #touch-controls[data-lesson="skill"] [data-act="skill"],
+    #hud.training ~ #touch-controls [data-act]:not([data-act="fire"],[data-act="interact"]) { display:none; }
+    #hud.training ~ #touch-controls [data-act="interact"] { grid-column:span 2; width:100%; border-radius:22px; }
+    #hud.training ~ #touch-controls:not([data-lesson="interact"]) [data-act="interact"],
+    #hud.training ~ #touch-controls:not([data-lesson="fire"]) .fire { display:none; }
+    #hud.training ~ #touch-controls[data-lesson="move"] .joy-base { border-color:#7cffde; box-shadow:0 0 10px #7cffde77; }
     #hud.training ~ #touch-controls[data-lesson="fire"] [data-act="fire"] {
       background:#7cffde; border-color:white; color:#102038; box-shadow:0 0 10px #7cffde77;
     }
@@ -799,6 +813,7 @@
         </div>
       </div>
 
+      <button id="first-door" hidden>进入首战<b aria-hidden="true">→</b></button>
       <div class="hud-bottom">
         <div class="bottom-left">
           <div id="weapon-bar"></div>
@@ -1035,12 +1050,12 @@
         <h1 class="title-logo" id="ov-title"><img src="./assets/zui.svg" width="400" height="300" alt="罪" /></h1>
         <div id="menu-home">
           <div id="menu-primary">
-            <button class="launch" id="btn-start"><span>开始冒险</span><small>含新手练习</small></button>
+            <button class="launch" id="btn-start"><span>操作练习</span><small>独立练习，不影响存档</small></button>
             <button class="launch" id="btn-continue" hidden><span>继续冒险</span><small id="resume-floor"></small></button>
           </div>
           <div class="menu-links">
             <button class="menu-link" id="menu-more" aria-controls="menu-modes">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>更多模式
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>模式与练习
             </button>
             <button class="menu-link" id="btn-open-hub">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>天赋与档案
@@ -1051,7 +1066,7 @@
         <section id="menu-modes" hidden aria-labelledby="mode-heading">
           <h2 id="mode-heading">选择模式</h2>
           <div id="mode-list">
-            <button class="launch" id="btn-start-direct"><span>直接冒险</span><small>跳过练习</small></button>
+            <button class="launch" id="btn-start-direct"><span>开始冒险</span><small>第一层 · 暴食街</small></button>
             <button class="launch" id="btn-practice"><span>自由试玩</span><small>可跳层，不存档</small></button>
           </div>
           <button class="menu-link" id="menu-back">← 返回主页</button>
@@ -1077,12 +1092,12 @@
   <script src="./audio.js?v=a44ec7a2a092"></script>
   <script src="./story.js"></script>
   <script src="./souvenirs.js?v=da7a0000ce52"></script>
-  <script src="./dungeon.js"></script>
+  <script src="./dungeon.js?v=ba0a84873f0c"></script>
   <script src="./boss-art.js"></script>
   <script src="./title-scene.js"></script>
   <script src="./street-art.js"></script>
   <script src="./hero-pose.js?v=a97ef522f411"></script>
   <script src="./combat-fx.js?v=6ec5a8045f61"></script>
-  <script src="./game.js?v=566abe6c9bd1"></script>
+  <script src="./game.js?v=02e7b8d0b4cb"></script>
 </body>
 </html>
