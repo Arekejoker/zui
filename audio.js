@@ -7,7 +7,7 @@ window.CyberAudio = (() => {
   let bgmTrack = "club";
   let bgmStep = 0;
   let musicBus, effectsBus, musicVolume = 0.65, effectsVolume = 0.8;
-  let mood = "normal", duck = false;
+  let mood = "normal", duck = false, warning = false;
   // Audio noise must never advance the dungeon or loot generator.
   let noiseSeed = 7139;
   let lastImpact = -1, lastBlast = -1, lastWeight = 0;
@@ -17,7 +17,7 @@ window.CyberAudio = (() => {
   }
   function updateMix() {
     if (!ctx) return;
-    musicBus.gain.value = bgmEnabled ? musicVolume * (duck ? 0.28 : 1) : 0;
+    musicBus.gain.value = bgmEnabled ? musicVolume * (duck ? 0.28 : warning ? 0.55 : 1) : 0;
     effectsBus.gain.value = sfxEnabled ? effectsVolume : 0;
   }
 
@@ -38,7 +38,7 @@ window.CyberAudio = (() => {
     return ctx;
   }
 
-  function tone(freq, dur, type = "square", gain = 0.08, endFreq = null, delay = 0) {
+  function tone(freq, dur, type = "square", gain = 0.08, endFreq = null, delay = 0, priority = false) {
     if (!sfxEnabled || !effectsVolume) return;
     const c = ensure();
     if (!c) return;
@@ -48,7 +48,7 @@ window.CyberAudio = (() => {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + dur);
-    g.gain.setValueAtTime(gain, now);
+    g.gain.setValueAtTime(warning && !priority ? gain*.42 : gain, now);
     g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
     osc.connect(g).connect(effectsBus);
     osc.start(now);
@@ -113,7 +113,7 @@ window.CyberAudio = (() => {
     const src = c.createBufferSource();
     src.buffer = buf;
     const g = c.createGain();
-    g.gain.value = gain;
+    g.gain.value = warning ? gain*.4 : gain;
     src.connect(g).connect(effectsBus);
     src.start();
   }
@@ -195,6 +195,7 @@ window.CyberAudio = (() => {
     get bgmEnabled() { return bgmEnabled; },
     get mood() { return mood; },
     setMood(next) { mood = next; },
+    setWarning(on) { if (warning !== on) { warning = on; updateMix(); } },
     setDucked(on) { if (duck !== on) { duck = on; updateMix(); } },
     setVolumes(music, effects) {
       musicVolume = music; effectsVolume = effects; updateMix();
@@ -283,8 +284,8 @@ window.CyberAudio = (() => {
     typeBlip(pitch = 680) { tone(pitch + randomAudio() * 80, 0.025, "square", 0.022, pitch * 0.9); },
     warning(laser) {
       const pitch = laser ? 670 : 390;
-      tone(pitch, 0.105, "triangle", 0.08, pitch * 1.25);
-      tone(pitch * 1.5, 0.13, "sine", 0.075, pitch * 1.75, 0.115);
+      tone(pitch, 0.105, "triangle", 0.08, pitch * 1.25, 0, true);
+      tone(pitch * 1.5, 0.13, "sine", 0.075, pitch * 1.75, 0.115, true);
     },
     shield() {
       tone(905, 0.15, "sine", 0.09, 530);

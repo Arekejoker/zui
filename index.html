@@ -588,6 +588,11 @@
     #boss-bar-bg::after { content:""; position:absolute; left:50%; top:0; width:2px; height:3px; background:white; }
     #boss-bar-fill { background:linear-gradient(90deg,var(--sin),#ffdaae); }
     #boss-cue { color:#ffdc85; font-size:12px; text-align:center; font-weight:bold; margin-top:3px; }
+    #hud.warning #boss-cue:not(:empty) {
+      display:table; margin:3px auto; padding:2px 9px; color:#ffecab;
+      background:#321329f5; border:1px solid #ff8b5e; border-radius:5px;
+    }
+    #pause-route { color:#7cffde; font-size:13px; line-height:1.6; }
     #boss-cue:empty { display:none; }
     #hud.fighting #weapon-bar { gap:3px; }
     #hud.fighting .wp-slot { padding: 3px 5px; }
@@ -715,11 +720,23 @@
     #hud .wp-slot { min-height:28px; font-size:11px; }
     #hud:not(.fighting) ~ #toast { top:auto; bottom:8px; max-width:48%; border:1px solid #5d5273; box-shadow:none; }
     #hud.training ~ #toast {display:none}
+    #touch-controls.under-buttons .t-btn:not(.pressed):not([data-act="interact"]) { opacity:.58; }
+    #touch-controls[data-guide="fire"] [data-act="fire"],
+    #touch-controls[data-guide="jump"] [data-act="jump"],
+    #touch-controls[data-guide="interact"] [data-act="interact"],
+    #touch-controls[data-guide="move"] .joy-base {
+      outline:2px solid #7cffde; outline-offset:2px; box-shadow:0 0 12px #7cffde88;
+    }
     #touch-controls.over-hero .joy-base { background:#100c221a; }
     #touch-controls.over-hero .joy-knob { opacity:.25; }
     #touch-controls.first-fight .fire { border-color:#7cffde; box-shadow:0 0 10px #7cffde80; }
     #touch-controls [data-act="interact"]:disabled { opacity:.55; }
     #touch-controls [data-act="interact"]:enabled { background:#7cffde; color:#102038; border-color:white; }
+    #action-prompt.detour { border-color:#ffd879; }
+    #action-prompt.detour::after { border-top-color:#ffd879; }
+    #action-prompt.detour #action-key, #touch-controls [data-act="interact"].detour:enabled {
+      background:#ffd879; color:#251634; border-color:#ffd879;
+    }
     #hud.training ~ #touch-controls .touch-actions {
       grid-template-columns:repeat(2, 43px); gap:5px; bottom:6px; right:6px;
     }
@@ -967,6 +984,7 @@
           <button class="mini-btn" id="pause-display" hidden></button>
           <button class="mini-btn" id="pause-settings">音画与操作</button></div>
         <h2 id="pause-location"></h2>
+        <div id="pause-route"></div>
         <div id="pause-stats"></div>
         <div id="pause-returns"></div>
         <details id="equipment">
@@ -1089,7 +1107,7 @@
     </button>
     <span>点击后将手机向左横放</span>
   </div>
-  <script src="./audio.js?v=a44ec7a2a092"></script>
+  <script src="./audio.js?v=499586d48cec"></script>
   <script src="./story.js"></script>
   <script src="./souvenirs.js?v=da7a0000ce52"></script>
   <script src="./dungeon.js?v=ba0a84873f0c"></script>
@@ -1098,6 +1116,6 @@
   <script src="./street-art.js"></script>
   <script src="./hero-pose.js?v=a97ef522f411"></script>
   <script src="./combat-fx.js?v=6ec5a8045f61"></script>
-  <script src="./game.js?v=02e7b8d0b4cb"></script>
+  <script src="./game.js?v=93c75ee4293c"></script>
 </body>
 </html>

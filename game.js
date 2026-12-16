@@ -256,9 +256,13 @@
     return FLOOR_Y - level*steps.rise;
   }
 
-  function trackPlayer() {
+  let cameraLead = 0;
+  function trackPlayer(dt = 0) {
+    // Keep the pointer anchored to the same screen pixel as the view eases forward.
+    const lead = reduceMotion ? 0 : Math.max(-52,Math.min(52,player.vx*.32));
+    cameraLead = dt ? cameraLead + (lead-cameraLead)*(1-Math.exp(-dt*6)) : 0;
     // A vertical dead zone absorbs ordinary jump arcs. The camera moves on climbs.
-    view.x = Math.round(Math.max(0, Math.min(W-view.w, player.x - view.w/2)));
+    view.x = Math.round(Math.max(0, Math.min(W-view.w, player.x + cameraLead - view.w/2)));
     const top = Math.min(view.y, player.y - 146);
     view.y = Math.round(Math.max(0, Math.min(H-view.h, Math.max(top, player.y - 318))));
     mouse.x = mouse.u * view.w + view.x;
@@ -289,6 +293,7 @@
   function clearKeys() {
     for (const k in keys) keys[k] = false;
     mouse.down = false;
+    pressedTarget = null;
     touchState.moveX = 0; touchState.drop = false; touchState.fire = false;
     joyPid = null;
     joyKnob.style.transform = "";
@@ -408,7 +413,7 @@
       b.className = "vn-choice-btn";
       b.style.borderColor = ch.col || "#35e6ff";
       b.style.color = ch.col || "#fff";
-      b.textContent = `[${elVnChoices.childElementCount + 1}] ${ch.label}`;
+      b.textContent = touchState.enabled ? ch.label : `[${elVnChoices.childElementCount + 1}] ${ch.label}`;
       if (ch.detail) {
         const detail = document.createElement("small");
         detail.textContent = ch.detail;
@@ -658,6 +663,7 @@
     CyberAudio.setMood("normal");
     CyberAudio.setBgm("club");
     running = false; gameOver = true;
+    updateCombatDisplay();
     floorPortal = null;
     clearKeys();
     dismissDialogs();
@@ -697,12 +703,24 @@
     syncHud();
   }
 
+  let bossWarning = false;
+  function bossDanger(boss) {
+    const arena = boss.arena?.warning > 0 ?
+      (boss.bossKind === "boss_skull" ? "移到红线之间" : "跳上平台或冲刺泄压") :
+      cryoPillars.some(p => p.warn > 0) ? "避开冰柱" : "";
+    return [bossArt.cue(boss), arena].filter(Boolean).join(" · ");
+  }
+
   function updateCombatDisplay() {
     const fighting = !!curRoom && !curRoom.cleared && ["boss", "combat", "challenge"].includes(curRoom.type);
     const duel = fighting && curRoom.type === "boss";
     const hud = $("hud");
     hud.classList.toggle("fighting", fighting);
     hud.classList.toggle("duel", duel);
+    const boss = duel && curRoom.enemies.find(e => e.type === "boss");
+    bossWarning = !!(running && boss && bossDanger(boss));
+    hud.classList.toggle("warning", bossWarning);
+    CyberAudio.setWarning(bossWarning);
     const enraged = duel && curRoom.enemies.some(e => e.type === "boss" && e.hp <= e.maxHp * 0.5);
     CyberAudio.setMood(!fighting || gameOver ? "normal" : enraged ? "rage" :
       (duel || (player.hp <= 2 && !player.shield)) ? "danger" : "normal");
@@ -746,7 +764,7 @@
     player.weaponIdx = (idx + WEAPONS.length) % WEAPONS.length;
     buildWeaponBar();
     const wp = WEAPONS[player.weaponIdx];
-    showToast(`${wp.name} · [R] ${wp.skillName}`, wp.desc);
+    showToast(`${wp.name} · ${touchState.enabled ? "大招" : "[R]"} ${wp.skillName}`, wp.desc);
   }
 
   const hookApi = {
@@ -1087,7 +1105,9 @@
       if (floorNum === 1) {
         openStarterDraft();
       } else if (Story.DIALOGUES[`f${floorNum}_enter`]) {
-        playDialogue(Story.DIALOGUES[`f${floorNum}_enter`]);
+        playDialogue(Story.DIALOGUES[`f${floorNum}_enter`], () => {
+          if (Story.stored && !Story.practice) showToast("第 " + floorNum + " 层起点已保存", "下次可从本层起点继续。");
+        });
       }
     }
   }
@@ -1106,6 +1126,8 @@
     }
     setBounds(target.stage);
     combatFX.reset();
+    backDoor = { L:"R", R:"L", U:"D", D:"U" }[fromDir] || null;
+    routeIdle = 0;
     curRoom = target; curRoom.visited = true; roomFade = 0.24; hitstop = 0;
     solidDecks = target.platforms.filter(p=>p.solid);
     aimBlocked = false;
@@ -1127,6 +1149,14 @@
       // Older floor snapshots may have a door directly under the spawn.
       player.x = floor.floorNum === 1 && curRoom.type === "start" && curRoom.doors.D ? 198 : W * 0.5;
       player.y = FLOOR_Y;
+    }
+    // On a phone, leave the thumb pad clear on the first approach from the bar.
+    if (touchState.enabled && isFirstFight() && !target.spawned && fromDir === "R") {
+      const x = Math.round(view.w*.24);
+      if (!target.barricades.some(b => x > b.x-12 && x < b.x+b.w+12)) {
+        player.x = x;
+        player.y = groundAt(x);
+      }
     }
     // Keep the well bottom visible when arriving at either upper street.
     if (target.stage?.court && (fromDir==="L" || fromDir==="R")) view.y=H-view.h;
@@ -1269,6 +1299,8 @@
       const kind = roster[(i + room.dist) % roster.length];
       let side = i % 2 === 0 ? WALL_L + 58 + Math.random() * 84 : WALL_R - 58 - Math.random() * 84;
       if (room.stage && Math.abs(side-player.x) < 146) side += side < W/2 ? 135 : -135;
+      if (room.stage && isFirstFight() && touchState.enabled && player.x < W/3)
+        side = Math.max(side,player.x+146);
       const p = perches.length ? perches[(room.stage ? perchIndex : i) % perches.length] : room.platforms[i % room.platforms.length];
       if (kind === "turret" || kind === "sniper" || kind === "mage") perchIndex++;
       const [initial, growth] = vitality[kind] || vitality.mage;
@@ -1553,7 +1585,7 @@
     if (!running || !player || player.skillCd > 0) return;
     const wp = WEAPONS[player.weaponIdx], st = getStats(player, wp);
     player.skillMaxCd = wp.skillCd; player.skillCd = wp.skillCd;
-    showToast(`⚡ [R] ${wp.skillName}!`, wp.skillDesc); shake = Math.max(shake, 7.5); CyberAudio.skillUlt();
+    showToast(`⚡ ${touchState.enabled ? "大招" : "[R]"} ${wp.skillName}!`, wp.skillDesc); shake = Math.max(shake, 7.5); CyberAudio.skillUlt();
     if (wp.id === "smg") { player.overdriveTimer = 3.2; CyberAudio.pickup(); burstParticles(player.x, player.y - 24, "#35e6ff", 24, 150); }
     else if (wp.id === "railgun") {
       const gx = player.x, gy = player.y - 24, a = player.aimAngle;
@@ -1850,7 +1882,7 @@
     shrine: "神殿", secret: "密室",
   };
   // Follow actual free door connections, even after detours or a minimap warp.
-  let nextDoor = null;
+  let nextDoor = null, backDoor = null, routeIdle = 0;
   function routeToBoss() {
     const queue = [{ room: curRoom }], seen = new Set([curRoom.key]);
     for (const { room, first } of queue) {
@@ -1883,9 +1915,10 @@
       case "mirror": return ["穿镜", p.to.y < p.y ? "穿镜到对面高台" : "穿镜返回地面"];
       case "supply": return !p.used && ["补给", "领取红心补给"];
       case "repair": return !p.used && !curRoom.cleared && ["修复", "修复双台 · 花 12 金币"];
-      case "echo": return !curRoom.gift && ["领取", "免费领取" + echoGifts[p.gift]];
-      case "workbench": return !curRoom.benchChoice && ["改装", "选择" + (maxed(BY_ID[p.item]) ? "折换 6 金币" : BY_ID[p.item].name)];
-      case "challenge_term": return curRoom.challenge && !curRoom.challenge.active && !curRoom.challenge.done && ["试炼", "开启两波试炼"];
+      case "echo": return !curRoom.gift && ["领取", "免费二选一 · " + echoGifts[p.gift]];
+      case "workbench": return !curRoom.benchChoice && ["改装", "免费选一件 · " + (maxed(BY_ID[p.item]) ? "折换 6 金币" :
+        ({ fire_trail:"冲刺和空中跳留火", arc_bounce:"撞墙弹射两次", egg_pack:"获得两枚宠蛋" }[p.item] || BY_ID[p.item].name))];
+      case "challenge_term": return curRoom.challenge && !curRoom.challenge.active && !curRoom.challenge.done && ["试炼", "可选试炼 · 开启后锁门两波"];
       case "lever": return curRoom.stage.powered ? ["开帘","打开传菜窗 · 收起挡板"] : ["拉闸","放下防火帘 · 展开挡板"];
       case "meal": return !p.used && !curRoom.stage.powered && ["取餐",player.hp < player.maxHp ? "热汤 · 恢复 2 生命" : "热汤 · 满血时增加 1 护盾"];
       case "locker": return !p.opened && ["开柜",player.keys
@@ -1914,10 +1947,10 @@
       return { target: floorPortal, verb: "进入", text: "进入第 " + (floor.floorNum + 1) + " 层" };
     if (curRoom.cleared) {
       const side = curRoom.doors.U && atNorthDoor(player.x, player.y, curRoom.stage) ? "U"
-        : curRoom.doors.D && Math.hypot(player.x - W / 2, player.y - FLOOR_Y) < 36 ? "D" : null;
+        : !floorPortal && curRoom.doors.D && Math.hypot(player.x - W / 2, player.y - FLOOR_Y) < 36 ? "D" : null;
       if (side) {
         const target = floor.rooms.get(curRoom.doors[side]);
-        return { target, side, verb: "进门", text: "进入" + roomNames[target.type] };
+        return { target, side, verb: "进门", text: doorRole(side) + " " + arrows[side] + " 进入" + roomNames[target.type] };
       }
     }
     if (curRoom.piano && !curRoom.piano.solved && Math.hypot(player.x - 76, player.y - FLOOR_Y) < 38)
@@ -1938,7 +1971,7 @@
       const label = item.kind === "heart" && gluttony() === "f1_f" ? "生命+1 · 增伤" : item.label;
       const cost = itemPrice(item);
       const text = item.def && maxed(item.def) ? label + "已满级" :
-        (player.coins < cost ? "金币不足 · " : "购买") + label + " · " + cost + " 金币";
+        (player.coins < cost ? "金币不足 · " : "购买") + label + " · " + cost + " 金币 · 持有 " + player.coins;
       action = { target: item, verb: "购买", text, shop: true };
     }
     return action;
@@ -2103,19 +2136,23 @@
   }
 
   function roomGoal(touch) {
-    const wave = curRoom.stage && curRoom.type === "combat" && !curRoom.cleared ? (curRoom.reinforced ? " · 2/2" : " · 1/2") : "";
+    const wave = curRoom.stage && curRoom.type === "combat" && !curRoom.cleared ? (curRoom.reinforced ? " · 2/2" : " · 1/2") + " · 剩 " + curRoom.enemies.length : "";
     const firstClear = isFirstFight() && curRoom.cleared;
-    const title = firstClear ? "首战完成 · 跟随绿色主路" : (Story.practice ? "试玩 · " : "") + "F" + floor.floorNum + " · " + (curRoom.stage?.name || roomNames[curRoom.type] || "探索") + wave;
+    const title = firstClear ? "首战完成" : (Story.practice ? "试玩 · " : "") + "F" + floor.floorNum + " · " + (curRoom.stage?.name || roomNames[curRoom.type] || "探索") + wave;
     if (openingExit()) {
       const walk = { R: touch ? "摇杆向右" : "按住 D", L: touch ? "摇杆向左" : "按住 A" }[nextDoor];
       return showGoal("F1 · 暴食街 ｜ 击败暴食领主", walk ?
         walk + " 走进" + (nextDoor === "R" ? "右" : "左") + "门，或点「进入首战」" : "点击「进入首战」开始战斗");
     }
-    if (floorPortal) return showGoal("本层完成", "走到发光的传送门，进入下一层");
-    if (curRoom.type === "freight" && nextDoor === "U" && activeAction?.side !== "U")
-      return showGoal(title, "站上中央货梯 · 到顶后" + (touch ? "点进门" : "按 E 进门"));
-    if (onAwning()) return showGoal(title, touch ? "招牌弹跳 · 点跳跃直上屋顶" : "招牌弹跳 · 按空格直上屋顶");
+    if (floorPortal) {
+      const route = guideRoute(touch);
+      const count = curRoom.pedestals.length;
+      return showGoal("本层完成 ｜ " + route.name, route.text + (count ? " · 战利品可选 ×" + count : ""));
+    }
     if (!curRoom.cleared) {
+      if (curRoom.type === "challenge")
+        return showGoal(title + " · 第 " + curRoom.challenge.wave + "/2 波", "剩 " + curRoom.enemies.length + " 名敌人 · 清完两波开门");
+      if (onAwning()) return showGoal(title, touch ? "招牌弹跳 · 点跳跃直上屋顶" : "招牌弹跳 · 按空格直上屋顶");
       if (isFirstFight()) {
         const melee = WEAPONS[player.weaponIdx].kind === "melee";
         const attack = touch ? (melee ? "靠近后按住连射" : "按住连射，自动瞄准") :
@@ -2129,6 +2166,8 @@
           (touch ? "点「大招」消灭最后一波" : "按 R 放大招，消灭最后一波") :
           (touch ? "点冲刺躲弹，按住连射" : "Shift 冲刺躲弹，按住左键攻击"));
       }
+      if (curRoom.stage && !curRoom.stage.shaft && curRoom.enemies.length && curRoom.enemies.every(outsideView))
+        return showGoal(title, "跟随红箭头找敌人，消灭后开门");
       if (touch && aimBlocked && solidDecks.length)
         return showGoal(title, curRoom.stage.dock ? "货台挡住了目标 · 跳上台面或绕到另一侧"
           : curRoom.stage.kitchen ? "餐台挡住了目标 · 从左边跳上窗口" : "目标在掩体后 · 换到另一层再攻击");
@@ -2170,42 +2209,69 @@
         return showGoal(title, "消灭敌人开门 · 可踩金色踏板" + switchHint());
       return showGoal(title, attack + "，消灭敌人开门");
     }
-    if (curRoom.type === "workshop" && !curRoom.benchChoice) {
-      const hint = { fire_trail: "冲刺和空中跳留下火焰", arc_bounce: "撞墙反弹两次，弹射增伤", egg_pack: "获得两枚宠蛋，清房强化孵化" };
-      return showGoal(title, hint[activeAction?.target.item] || "靠近查看改装效果，免费选一件");
+    const route = guideRoute(touch);
+    if (!route) return showGoal(title, "走近人物或物品查看操作");
+    const optional = { workshop:!curRoom.benchChoice && "改装", echo:!curRoom.gift && "补给",
+      piano:!curRoom.piano?.solved && "演奏", shrine:!curRoom.offering && "献祭", shop:"购物",
+      treasure:curRoom.pedestals.length && "领奖", arcade:"抽奖", challenge:!curRoom.challenge?.done && "试炼" }[curRoom.type];
+    showGoal(title + " ｜ " + route.name, route.text + (optional && !activeAction?.side ? " · " + optional + "可选" : ""));
+  }
+
+  const arrows = { L:"←", R:"→", U:"↑", D:"↓" };
+  function doorRole(side) {
+    return side === nextDoor ? "主路" : side === backDoor ? "↩ 返回" : "支路";
+  }
+
+  // Point at the next reachable action, even if the destination is off camera.
+  function guideRoute(touch) {
+    if (tutState || (!curRoom.cleared && !floorPortal)) return null;
+    const enter = touch ? "点「进门」" : "按 E 进门";
+    const jump = touch ? "点跳跃" : "按空格";
+    const drop = touch ? "摇杆下拉" : "按住 S";
+    const cx = W/2, dx = cx - player.x, centered = Math.abs(dx) <= 32;
+    const walk = dx > 0 ? "向右 →" : "← 向左";
+    if (floorPortal) {
+      const n = floor.floorNum+1;
+      const ready = Math.hypot(dx,player.y-FLOOR_Y)<34;
+      return {name:"进入第 " + n + " 层 · " + CyberDungeon.getBiome(n).sin.split(" ")[0],
+        text: ready ? (touch ? "点「进入」" : "按 E 进入") : centered ? drop + "到传送门" : walk + " 走到传送门",
+        control:ready ? "interact" : "move", x:cx, y:FLOOR_Y, mark:"传送门"};
     }
-    if (curRoom.type === "echo" && !curRoom.gift) return showGoal(title, "靠近补给，免费选一份");
-    if (curRoom.type === "piano" && !curRoom.piano.solved) return showGoal(title, "记住亮灯顺序，依次跳到琴键上");
-    if (curRoom.type === "shrine" && !curRoom.offering) return showGoal(title, "两座祭坛只能选一座，也可以离开");
-    if (curRoom.type === "shop" && activeAction?.shop) return showGoal(title, "左右移动挑选商品，购买会扣除金币");
-    if (curRoom.type === "treasure" && curRoom.pedestals.length) return showGoal(title, "跳上平台，碰到奖励即可拾取");
-    const instructions = {
-      L: "← 向左走进门", R: "向右走进门 →",
-      U: touch ? "↑ 跳到最高处再跳，点进门" : "↑ 空格跳到最高处再跳，按 E",
-      D: touch ? "↓ 走到下门，点进门" : "↓ 走到下门，按 E",
-    };
-    const feature=landmark();
-    if (!firstClear && feature && !activeAction && Math.hypot(feature.x-player.x,feature.y-player.y)<130)
-      return showGoal(title,landmarkHint(feature)+" · "+(instructions[nextDoor] || "也可直接离开"));
-    if (!firstClear && curRoom.stage?.shutter && curRoom.stage.powered && leftBehind(curRoom) && !activeAction && player.x<330)
-      return showGoal(title,"窗口右边拉闸开帘可取餐 · " + (instructions[nextDoor] || "也可直接离开"));
-    if (!firstClear && curRoom.stage?.canopy && !curRoom.stage.powered && player.y === curRoom.stage.pad.y && !activeAction)
-      return showGoal(title, "靠近屋顶红箱领取补给 · 右侧可跳下到台阶");
-    if (curRoom.stage?.court && nextDoor==="D" && player.y<FLOOR_Y)
-      return showGoal(title, touch ? "↓ 走到中间，点下落前往井底" : "↓ 走到中间，按 S 下落前往井底");
-    if (curRoom.stage?.shaft && nextDoor !== "U" && player.y < FLOOR_Y-100)
-      return showGoal(title, touch ? "↓ 下落返回底层绿门" : "↓ 按 S 下落返回底层绿门");
-    if (nextDoor === "U" && curRoom.stage && player.y === FLOOR_Y && Math.abs(player.x-W/2) > 32)
-      return showGoal(title, (player.x < W/2 ? "向右 →" : "← 向左") + " 走到中央绿箭头上");
-    if (nextDoor === "U" && curRoom.stage?.shaft && player.y > curRoom.stage.north+44 && player.y < FLOOR_Y)
-      return showGoal(title, "↑ 沿两侧平台或搭乘货梯前往顶层绿门");
-    if (nextDoor === "U" && Math.abs(player.x - W / 2) > 32)
-      return showGoal(title, "↑ 先走到上门正下方 · 前往领主");
-    if (activeAction?.side && activeAction.side === nextDoor)
-      return showGoal(title, (touch ? "点「进门」" : "按 E 进门") + " · 前往领主");
-    if (nextDoor === "U" && curRoom.stage)
-      return showGoal(title, touch ? "↑ 站上中央绿箭头点跳跃" : "↑ 站上中央绿箭头按空格");
-    showGoal(title, nextDoor ? instructions[nextDoor] + " · 前往领主" : "走近人物或物品查看操作");
+    if (!nextDoor) return null;
+    const side = nextDoor, target = floor.rooms.get(curRoom.doors[side]);
+    const name = "主路 " + arrows[side] + " " + (target.type === "boss" ? floor.biome.sin.split(" ")[0]+"领主" : roomNames[target.type]);
+    const stage = curRoom.stage, north = stage?.north ?? 108;
+    const step = (text, control, x, y, mark) => ({name, text, control, x, y, mark});
+    const onDeck = solidDecks.some(p => player.x >= p.x-7 && player.x <= p.x+p.w+7 && Math.abs(player.y-p.y)<2);
+    const onCrate = curRoom.barricades.some(b => b.cache && player.y === b.y && Math.abs(player.x-b.x-b.w/2) <= b.w/2+7);
+    const down = onDeck || onCrate ? "走到平台边缘跳下" : drop + "回到地面";
+    const destX = side === "L" ? WALL_L : side === "R" ? WALL_R : cx;
+    const block = curRoom.barricades.find(b => player.onGround && player.y > b.y+4 && player.y-38 < b.y+b.h &&
+      Math.abs(b.x+b.w/2-player.x)<80 && (destX-player.x)*(b.x+b.w/2-player.x)>0 && Math.abs(destX-player.x)>32);
+    if (block?.panel) return step((touch ? "面向侧板，按住连射" : "瞄准条纹侧板，按住左键"), "fire", block.x+block.w/2, block.y+24, "侧板");
+    if (block) return step(jump + "越过路障，或击碎它", "jump", block.x+block.w/2, block.y, "路障");
+    if (side === "L" || side === "R") {
+      const x = destX;
+      const dir = side === "L" ? "左" : "右";
+      const high = player.y < groundAt(player.x)-28;
+      const text = high ? down + "，再向" + dir + "走" : (touch ? "摇杆向" + dir : side === "L" ? "按住 A" : "按住 D") + " 走进" + dir + "门";
+      return step(text, "move", x, groundAt(x), dir+"门");
+    }
+    const upper = side === "U";
+    if (upper ? atNorthDoor(player.x,player.y,stage) : Math.hypot(dx,player.y-FLOOR_Y)<36)
+      return step(enter, "interact", cx, upper ? north : FLOOR_Y, "进门");
+    if (!upper) return step(centered ? down : walk + " 走到中央下门", "move", cx, FLOOR_Y, "下门");
+    if (curRoom.type === "freight")
+      return step(centered ? "站稳等货梯升到顶" : walk + " 站上中央货梯", centered ? "" : "move", cx, curRoom.movers[0].y, "货梯");
+    if (!centered && atNorthDoor(cx,player.y,stage))
+      return step(walk + " 靠近上门", "move", cx, north, "上门");
+    if (!centered) return step(walk + (stage ? " 走到中央绿箭头" : " 走到上门正下方"), "move", cx, FLOOR_Y, "起跳点");
+    if (stage && player.onGround && player.y !== FLOOR_Y && player.y > north+100)
+      return step(down + "，踩绿箭头起跳", "move", cx, FLOOR_Y, "起跳点");
+    if (player.onGround) return step(jump + (stage ? " 跳向上门" : "，到最高处再跳一次"), "jump", cx, north, "上门");
+    if (!stage && player.jumpsLeft > 0)
+      return step(player.vy < -95 ? "等到最高处再跳一次" : "现在再" + jump, "jump", cx, north, "上门");
+    return step("对准上门，靠近后" + enter, "", cx, north, "上门");
   }
 
   function updateGuidance() {
@@ -2222,6 +2288,10 @@
     // Keep the left thumb from hiding the new arrival at the edge of a wide room.
     const underStick = playing && touchState.enabled && player.x - view.x < view.w*.22 && player.y - view.y > view.h*.68;
     elTouchControls.classList.toggle("over-hero", !!underStick);
+    elTouchControls.classList.toggle("under-buttons", !!(playing && touchState.enabled && player.x-view.x > view.w*.72 && player.y-view.y > view.h*.58));
+    const assist = playing && routeIdle >= 6 && !tutState && !showEntrance && guideRoute(touchState.enabled);
+    const control = assist?.control || "";
+    if (elTouchControls.dataset.guide !== control) elTouchControls.dataset.guide = control;
     const hideGoal = !playing || (curRoom.type === "boss" && !curRoom.cleared);
     if (goal.hidden !== hideGoal) goal.hidden = hideGoal;
     if (!hideGoal) {
@@ -2229,18 +2299,21 @@
       else roomGoal(touchState.enabled);
     }
     const a = activeAction;
+    const detour = !!(a?.side && a.side !== nextDoor);
+    prompt.classList.toggle("detour", detour);
+    touchAction.classList.toggle("detour", detour);
     const unavailable = !a;
     if (prompt.hidden !== unavailable) prompt.hidden = unavailable;
     if (!playing) return;
     if (touchAction.disabled !== unavailable) touchAction.disabled = unavailable;
-    setText(touchAction, a?.verb || "交互");
+    setText(touchAction, detour ? (a.side === backDoor ? "返回" : "支路") : a?.verb || "交互");
     if (!a) return;
     const t = a.target;
     const x = a.side ? W / 2 : t === curRoom.piano ? 76 : t.x;
     const y = a.side === "U" ? 92 : a.side ? FLOOR_Y : t.y ?? FLOOR_Y;
     // Keep the bubble above the character, away from the touch controls at the edges.
-    const edge = touchState.enabled && (x-view.x > view.w*.7 || x-view.x < view.w*.2) && y === FLOOR_Y;
-    const top = a.side === "U" ? (curRoom.stage ? curRoom.stage.north - 67 : 61) : y - (edge ? view.h*.38 : 68);
+    const edge = touchState.enabled && (x-view.x > view.w*.7 || x-view.x < view.w*.2);
+    const top = a.side === "U" ? (curRoom.stage ? curRoom.stage.north - 67 : 61) : edge ? Math.min(y-68,view.y+view.h*.42) : y-68;
     const pos = [x, top, view.x, view.y, view.w].join("/");
     if (prompt.dataset.pos !== pos) {
       prompt.dataset.pos = pos;
@@ -2258,6 +2331,7 @@
       if (curRoom.cleared) showToast("先靠近人物、物品或上下门", "左右门直接走入即可。");
       return;
     }
+    routeIdle = 0;
     if (action.target === floorPortal && tutState) return exitTutorial();
     if (action.target === floorPortal) { startFloor(floor.floorNum + 1, true); return; }
     if (action.side) { enterRoom(action.target.key, action.side); return; }
@@ -2548,7 +2622,7 @@
       const cols = { freight:"#287e72", echo: "#167768", workshop: "#673ba0", secret: "#895725", start: "#2a6e66", treasure: "#b89024", shop: "#2a699e", arcade: "#9928a8", shrine: "#268f9e", piano: "#3d8f5c", challenge: "#b54a24", boss: "#a8185e", combat: r.cleared ? "#443a73" : "#2b2447" };
       mmCtx.fillStyle = r.visited ? (cols[r.type] || "#2b2447") : "#1b162e";
       mmCtx.fillRect(rx, ry, rw, rh);
-      mmCtx.strokeStyle = r === curRoom ? "#35e6ff" : (r.visited ? "#868ab8" : "#3a3554");
+      mmCtx.strokeStyle = r === curRoom ? "#35e6ff" : curRoom.cleared && !floorPortal && r.key === curRoom.doors[nextDoor] ? "#7cffde" : (r.visited ? "#868ab8" : "#3a3554");
       mmCtx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
       if (r.type === "workshop" || r.type === "secret" || r.type === "echo") {
         mmCtx.fillStyle = r.type === "secret" ? "#ffe36e" : "#e9a2ff";
@@ -2656,6 +2730,8 @@
       if (e.code === "Space" || e.code === "Enter" || e.code === "KeyE") advanceDialogue();
       return;
     }
+    // Auto-repeat after a modal or a focus loss is not a new press.
+    if (e.repeat && !keys[e.code]) return;
     keys[e.code] = true;
     CyberAudio.unlock();
     if (e.code === "Space" || e.code === "KeyW" || e.code === "ArrowUp") {
@@ -2698,6 +2774,8 @@
 基础伤害 ${stats.baseDmg}　暴击 ${Math.round(stats.critChance*100)}%　攻击间隔 ${stats.fireInterval.toFixed(2)} 秒
 ${wp.skillName} · ${wp.skillDesc}`;
     $("pause-location").textContent = floor.floorNum ? "F" + floor.floorNum + " · " + floor.biome.name : "实战教学";
+    const route = !tutState && guideRoute(touchState.enabled);
+    $("pause-route").textContent = route ? route.name + "　" + route.text : tutState ? "完成练习后返回酒吧" : "清除敌人后开门";
     const next = nextPet(), lead = pets[0];
     const marks = Object.entries(Story.POST_BOSS_STORIES).map(([n, post]) => {
       const mark = post.choices.find(ch => player.choices.includes(ch.reward));
@@ -2763,6 +2841,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     setBounds(null);
     combatFX.reset();
     player = floor = curRoom = floorPortal = tutState = null;
+    updateCombatDisplay();
     updateGuidance();
     defeat = null;
     elRunCard.classList.remove("show");
@@ -3139,6 +3218,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const feast = e.bossKind === "boss_skull";
     if (!feast && e.bossKind !== "boss_mech") return;
     if (!e.arena || e.arena.remaining <= 0) {
+      CyberAudio.warning(false);
       const left = e.arena ? !e.arena.left : player.x < W / 2;
       const center = Math.max(WALL_L + 83, Math.min(WALL_R - 83, player.x));
       const zones = feast
@@ -3225,13 +3305,18 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const post = Story.POST_BOSS_STORIES[floor.floorNum];
     playDialogue(post.lines, () => {
       floorPortal = { x: W / 2, y: FLOOR_Y };
-      showToast(credited ? "原罪领主击破！+25💎 原罪结晶" : "原罪领主击破 · 本层结晶已领取", `按 E 进入 F${floor.floorNum + 1}，在回响室任选一份补给。`);
+      showToast(credited ? "原罪领主击破！+25💎 原罪结晶" : "原罪领主击破 · 本层结晶已领取", `靠近中央传送门，${touchState.enabled ? "点「进入」" : "按 E"}前往第 ${floor.floorNum + 1} 层。`);
     }, post.choices);
     syncHud();
   }
 
   function update(dt) {
     step(dt);
+    if (canPlay()) {
+      const waiting = curRoom.cleared && !tutState && player.onGround && Math.abs(player.vx)<1 &&
+        !mouse.down && !touchState.fire && !draftOpen && !openingExit();
+      routeIdle = waiting ? routeIdle + dt : 0;
+    }
     updateCombatDisplay();
     updateGuidance();
     const warning = $("storage-warning");
@@ -3324,7 +3409,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     player.fireCd = Math.max(0, player.fireCd - dt);
     player.poseTime = Math.max(0, (player.poseTime || 0) - dt);
     player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
-    player.dropTimer = Math.max(0, player.dropTimer - dt);
+    player.dropTimer = touchState.drop || keys.KeyS || keys.ArrowDown ? .22 : Math.max(0, player.dropTimer - dt);
     player.jumpBuf = Math.max(0, player.jumpBuf - dt);
     elDashBar.style.width = `${Math.round((1 - player.dashCd / dashCooldown()) * 100)}%`;
     elSkillBar.style.width = `${Math.round((1 - player.skillCd / Math.max(1, player.skillMaxCd)) * 100)}%`;
@@ -3577,7 +3662,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     }
 
     if (curRoom.stage) {
-      trackPlayer();
+      trackPlayer(dt);
       for (const ring of curRoom.stage.rings || []) {
         if (ring.used || player.onGround || Math.hypot(player.x-ring.x, player.y-22-ring.y) > 22) continue;
         ring.used = true;
@@ -4163,7 +4248,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const label = name + "　" + phase + "　" + health + "%" + perk;
       if (elBossLabel.textContent !== label) elBossLabel.textContent = label;
       const cue = $("boss-cue");
-      const text = [guard && "减伤 75%", bossArt.cue(activeBoss)].filter(Boolean).join(" · ");
+      const text = [bossDanger(activeBoss), guard && "减伤 75%"].filter(Boolean).join(" · ");
       if (cue.textContent !== text) cue.textContent = text;
       elBossFill.style.filter = guard ? "saturate(0.35)" : "";
       elBossFill.style.width = health + "%";
@@ -4374,7 +4459,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
   function drawRouteMarkers() {
     function marker(target, color) {
       const x = Math.max(view.x+18, Math.min(view.x+view.w-18, target.x));
-      const y = Math.max(view.y+76, Math.min(view.y+view.h-40, target.y));
+      const edge = touchState.enabled && (x-view.x < view.w*.23 || x-view.x > view.w*.7);
+      const y = Math.max(view.y+76, Math.min(view.y+(edge ? view.h*.46 : view.h-40), target.y));
       ctx.save();
       ctx.translate(x,y);
       ctx.rotate(Math.atan2(target.y-y,target.x-x));
@@ -4387,10 +4473,16 @@ ${wp.skillName} · ${wp.skillDesc}`;
       ctx.restore();
     }
     const stage = curRoom.stage;
-    if (curRoom.cleared && nextDoor) {
-      const x = nextDoor === "L" ? WALL_L : nextDoor === "R" ? WALL_R : W/2;
-      const exit = { x, y: nextDoor === "U" ? stage.north-30 : groundAt(x)-24 };
-      if (outsideView(exit)) marker(exit,"#7cffde");
+    const route = guideRoute(touchState.enabled);
+    if (route) {
+      const point = {x:route.x, y:route.y-24};
+      if (outsideView(point)) marker(point,"#7cffde");
+      if (nextDoor === "U" && route.y === FLOOR_Y && !outsideView(route)) {
+        // The down door can occupy the same spot. Draw the launch strip last.
+        ctx.fillStyle = "#7cffde";
+        ctx.fillRect(route.x-32, route.y-3, 64, 3);
+        drawPillLabel("起跳点 ↑", route.x, route.y-18, "#7cffde");
+      }
     }
     const feature=landmark();
     if (stage.pad && (!feature || stage.shaft) && !curRoom.cleared && !stage.powered && (outsideView(stage.pad) || stage.pad.y < view.y+63))
@@ -4593,12 +4685,12 @@ ${wp.skillName} · ${wp.skillDesc}`;
       ctx.fillStyle = "#6df3e4"; ctx.fillRect(h.x,FLOOR_Y-2,h.w,2);
     }
     if (pad && !curRoom.stage.canopy) drawSwitch(pad, powered);
-    if (north && curRoom.cleared) {
+    if (north && curRoom.cleared && nextDoor === "U") {
       ctx.fillStyle = "#7cffde";
       ctx.fillRect(W/2-32, FLOOR_Y-3, 64, 3);
       for (let i=0; i<3; i++) {
         const y = FLOOR_Y-12-i*15;
-        ctx.globalAlpha = .62 + Math.sin(time*6-i)*.35;
+        ctx.globalAlpha = reduceMotion || !prefs.flash ? .85 : .62 + Math.sin(time*6-i)*.35;
         for (let j=0; j<6; j++) {
           ctx.fillRect(W/2-3-j*2, y+j, 3, 2);
           ctx.fillRect(W/2+j*2, y+j, 3, 2);
@@ -4806,7 +4898,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const wallY = groundAt(sx);
       ctx.fillStyle = Math.sin(time * 6) > 0 ? "#ffe36e" : "#ff1e97";
       if (curRoom.cleared && curRoom.secretWall.target) {
-        drawPillLabel("[G] 裂墙", curRoom.secretWall.side === "L" ? 30 : W - 30, wallY - 47, "#ffe36e");
+        drawPillLabel(touchState.enabled ? "炸弹 · 裂墙" : "[G] 裂墙", curRoom.secretWall.side === "L" ? 30 : W - 30, (touchState.enabled ? Math.min(wallY-47,view.y+view.h*.43) : wallY-47), "#ffe36e");
       }
       ctx.fillRect(sx, wallY - 26, 5, 2); ctx.fillRect(sx + 1, wallY - 22, 3, 2); ctx.fillRect(sx, wallY - 17, 5, 2);
     }
@@ -4817,7 +4909,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const doorColX = curRoom.cleared ? 160 : 128;
       for (const side of ["L", "R", "U", "D"]) {
         const key = curRoom.doors[side];
-        if (!key) continue;
+        if (!key || (side === "D" && floorPortal)) continue;
         const lateral = side === "L" || side === "R";
         const x = lateral ? (side === "L" ? 12 : W - 12) : W / 2;
         const y = side === "U" ? (curRoom.stage ? curRoom.stage.north - 48 : 60) : groundAt(x) - (lateral ? 38 : 34);
@@ -4827,10 +4919,10 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (!curRoom.cleared || activeAction?.side === side) continue;
         const next = floor.rooms.get(key);
         const main = side === nextDoor;
-        const arrow = {L:"←", R:"→", U:"↑", D:"↓"}[side];
+        const arrow = arrows[side];
         const label = next.type === "combat" && next.cleared ? "已清" : roomNames[next.type];
-        const py = lateral && touchState.enabled ? groundAt(x) - 107 : y - (side === "D" ? 25 : 8);
-        if (!(main && openingExit())) drawPillLabel(arrow + " " + (main ? "主路 · " : "") + label, Math.max(24, Math.min(W - 24, x)), py, main ? "#7cffde" : "#c7bfdb");
+        const py = lateral && touchState.enabled ? Math.min(groundAt(x)-107, view.y+view.h*.43) : y - (side === "D" ? 25 : 8);
+        if (!(main && openingExit())) drawPillLabel(arrow + " " + doorRole(side) + " · " + label, Math.max(24, Math.min(W - 24, x)), py, main ? "#7cffde" : side === backDoor ? "#c7bfdb" : "#ffe36e");
         if (main && openingExit() && side === "R") {
           // Match the trail to the mint entry button.
           for (let i = 0; i < 4; i++) {
@@ -4981,7 +5073,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         ctx.font = "bold 8px monospace"; ctx.textAlign = "center"; ctx.fillStyle = active ? "#080512" : k.col;
         ctx.fillText(k.label, k.x + k.w / 2, FLOOR_Y + 9);
       }
-      drawPillLabel(curRoom.piano.solved ? "🎹 演奏完成！" : `🎹 进度 ${curRoom.piano.step}/${curRoom.piano.seq.length} · 跳踩亮灯键`, W * 0.5, FLOOR_Y - 18, "#7dffb3");
+      drawPillLabel(curRoom.piano.solved ? "🎹 演奏完成！" : `🎹 可选 ${curRoom.piano.step}/${curRoom.piano.seq.length} · 跳踩亮灯键`, W * 0.5, FLOOR_Y - 18, "#7dffb3");
     }
 
     const pulse = 0.65 + 0.35 * Math.sin(time * 8);
@@ -5089,7 +5181,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
   function drawWorldEntities() {
     if (!curRoom || !assetsReady) return;
     const bRow = getBiomeRow(floor ? floor.biome : window.CyberDungeon.BIOMES[0]);
-    combatFX.drawBursts(ctx, prefs.flash);
+    if (!bossWarning) combatFX.drawBursts(ctx, prefs.flash);
     for (const fp of firePools) {
       ctx.fillStyle = Math.sin(time * 24 + fp.x) > 0 ? "#ff6633" : "#ff1e97"; ctx.fillRect(Math.round(fp.x - fp.w / 2), Math.round(fp.y - 4), fp.w, 4);
       ctx.fillStyle = "#ffe36e"; ctx.fillRect(Math.round(fp.x - fp.w / 3), Math.round(fp.y - 6), Math.round(fp.w * 0.66), 3);
@@ -5189,7 +5281,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         tag("红心" + timer, 40, "#ff90a8");
       } else if (p.kind === "challenge_term") {
         ctx.drawImage(IMGS.bosses, 64, 64, 64, 64, px - 24, py - 48, 48, 48);
-        if (curRoom.challenge && !curRoom.challenge.active && !curRoom.challenge.done) tag("精英试炼", 54, "#ffe36e");
+        if (curRoom.challenge && !curRoom.challenge.active && !curRoom.challenge.done) tag("可选试炼", 54, "#ffe36e");
       } else if (p.kind === "gacha") {
         ctx.drawImage(IMGS.shrines, 0, 0, 48, 48, px - 24, py - 46, 48, 48);
         tag(p.playsLeft ? "扭蛋机" : "已抽空", 51, "#ff78e6");
@@ -5229,7 +5321,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     if (floorPortal) {
       const fx = Math.round(floorPortal.x), fy = Math.round(floorPortal.y);
       ctx.drawImage(IMGS.biomeTiles, 160, bRow * 32, 32, 32, fx - 18, fy - 42, 36, 42);
-      if (activeAction?.target !== floorPortal) drawPillLabel(tutState ? "出口 ↓" : "下一层 ↓", fx, fy - (touchState.enabled && tutState ? 105 : 68), "#7cffde");
+      if (activeAction?.target !== floorPortal) drawPillLabel(tutState ? "出口 ↓" : "第 " + (floor.floorNum+1) + " 层 ↓", fx, fy - (touchState.enabled && tutState ? 105 : 68), "#7cffde");
     }
 
     for (const item of curRoom.shopItems) {
@@ -5362,14 +5454,14 @@ ${wp.skillName} · ${wp.skillDesc}`;
     }
 
     if (defeat) bossArt.dissolve(ctx, IMGS, defeat);
-    combatFX.drawHits(ctx, prefs.flash);
+    if (!bossWarning) combatFX.drawHits(ctx, prefs.flash);
 
     for (const bm of bombs) { ctx.save(); if (prefs.flash && Math.floor(time * 8) % 2 === 0) ctx.filter = "brightness(" + (1 + 0.012 * prefs.flash) + ")"; drawIcon(ctx, 0, 10, bm.x - 9, bm.y - 9, 18); ctx.restore(); }
 
     // Render Boss Signature Attacks (Disco Bombs, Lava Shockwaves, Cryo Laser Pillars)
     for (const bb of bossBombs) {
       const bx = Math.round(bb.x), by = Math.round(bb.y);
-      ctx.fillStyle = Math.floor(time * 18) % 2 ? "#ffe36e" : bb.col;
+      ctx.fillStyle = prefs.flash && Math.floor(time * 8) % 2 ? "#ffe36e" : bb.col;
       ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.fillRect(bx - 2, by - 2, 4, 4);
     }
@@ -5419,14 +5511,18 @@ ${wp.skillName} · ${wp.skillDesc}`;
     ctx.restore();
 
     ctx.fillStyle = "#ffe36e"; for (const s of shells) ctx.fillRect(Math.round(s.x), Math.round(s.y), 2, 1);
+    ctx.save();
+    if (bossWarning) ctx.globalAlpha *= .22;
     for (const p of particles) { if (p.ringRad) { ctx.strokeStyle = p.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(Math.round(p.x), Math.round(p.y), Math.round(p.ringRad * (1 - p.life / p.maxLife)), 0, Math.PI * 2); ctx.stroke(); } else { ctx.fillStyle = p.col; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size); } }
     // Render floating combat damage numbers & quips in crisp native 960x540 HD!
+    ctx.restore();
     if (floatTexts.length > 0) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, renderShakeX * 2, renderShakeY * 2);
       ctx.font = 'bold 15px "Noto Sans CJK SC", "Microsoft YaHei", system-ui, monospace';
       ctx.textAlign = "center";
       for (const f of floatTexts) {
+        if (bossWarning && (f.crit || /^[0-9]+$/.test(f.text))) continue;
         const fx = screenX(f.x), fy = screenY(f.y);
         ctx.save();
         ctx.translate(fx, fy);
@@ -5496,7 +5592,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
   let renderShakeX = 0, renderShakeY = 0;
   function render() {
-    const strength = canPlay() ? prefs.shake / 100 : 0;
+    const strength = canPlay() && !bossWarning ? prefs.shake / 100 : 0;
     const amplitude = shake * strength / 2;
     renderShakeX = Math.round(Math.sin(time * 119) * amplitude + strength * combatFX.kick());
     renderShakeY = Math.round(Math.sin(time * 163) * amplitude);
@@ -5509,6 +5605,14 @@ ${wp.skillName} · ${wp.skillDesc}`;
     drawWorldEntities();
     drawCyber01(lights);
     if (curRoom?.stage) drawRouteMarkers();
+    if (canPlay() && routeIdle >= 6 && !activeAction?.side && !floorPortal) {
+      const route = guideRoute(touchState.enabled);
+      if (route && !outsideView(route) && !(curRoom.stage && nextDoor === "U" && route.y === FLOOR_Y)) {
+        const side = route.x-view.x < view.w*.23 || route.x-view.x > view.w*.7;
+        const y = Math.max(view.y+85, Math.min(route.y-18,view.y+view.h*(touchState.enabled && side ? .33 : .84)));
+        drawPillLabel(route.mark + " ↓",route.x,y,"#7cffde");
+      }
+    }
     const atStart = openingExit() && Math.abs(player.x - W/2) < 16 && player.onGround;
     const entering = isFirstFight() &&
       !curRoom.cleared && !curRoom.reinforced && !player.usage.some(Boolean);
