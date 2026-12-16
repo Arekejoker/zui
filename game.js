@@ -723,6 +723,7 @@
   }
   function selectWeapon(idx) {
     if (!player) return;
+    player.poseTime = player.muzzleFlash = 0;
     player.weaponIdx = (idx + WEAPONS.length) % WEAPONS.length;
     buildWeaponBar();
     const wp = WEAPONS[player.weaponIdx];
@@ -1414,6 +1415,7 @@
   }
 
   function fireActiveWeapon() {
+    player.poseTime = .4;
     if (floor.floorNum && !curRoom.cleared) player.usage[player.weaponIdx]++;
     const wp = WEAPONS[player.weaponIdx], st = getStats(player, wp);
     const gx = player.x + player.facing * 6, gy = player.y - 24, a0 = player.aimAngle;
@@ -3180,6 +3182,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     player.invuln = Math.max(0, player.invuln - dt);
     player.hurtFlash = Math.max(0, player.hurtFlash - dt);
     player.fireCd = Math.max(0, player.fireCd - dt);
+    player.poseTime = Math.max(0, (player.poseTime || 0) - dt);
     player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
     player.dropTimer = Math.max(0, player.dropTimer - dt);
     player.jumpBuf = Math.max(0, player.jumpBuf - dt);
@@ -3227,7 +3230,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const mv = kbMv !== 0 ? kbMv : touchState.moveX;
     if (player.dashTimer > 0) {
       player.dashTimer -= dt; player.vx = player.dashDir * 340; player.vy = 0;
-      if (Math.random() < 0.75) ghosts.push({ x: player.x, y: player.y, facing: player.facing, state: player.animState, frame: Math.floor(player.animTime) % 8, life: 0.18 });
+      if (Math.random() < 0.75) ghosts.push({ x: player.x, y: player.y, facing: player.facing, life: 0.18 });
     } else {
       const accel = (player.onGround ? 1400 * biome.frictionMul : 900);
       const tvx = mv * st.moveSpeed * (curRoom.stage ? 1.25 : 1);
@@ -3481,8 +3484,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const best = touchTarget();
       player.aimAngle = Math.atan2(best.y - (player.y - 24), best.x - player.x);
       player.facing = best.x >= player.x ? 1 : -1;
-    } else if (touchState.enabled && touchState.moveX !== 0) {
-      player.facing = touchState.moveX;
+    } else if (touchState.enabled) {
+      // Keep the last direction when the thumb lifts in an empty room.
+      if (touchState.moveX) player.facing = touchState.moveX;
       player.aimAngle = player.facing === 1 ? 0 : Math.PI;
     } else {
       player.aimAngle = Math.atan2(mouse.y - (player.y - 24), mouse.x - player.x);
@@ -5287,10 +5291,22 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
   function drawCyber01(lights) {
     if (!assetsReady || !player) return;
-    for (const g of ghosts) { const row = (g.state === "run" ? 2 : g.state === "jump" ? 4 : 0) + (g.facing === 1 ? 0 : 1); ctx.save(); ctx.globalAlpha = (g.life / 0.18) * 0.45; ctx.drawImage(IMGS.atlas, g.frame * CELL, row * CELL, CELL, CELL, Math.round(g.x - 32), Math.round(g.y - FOOT_Y), CELL, CELL); ctx.restore(); }
     ctx.fillStyle = "rgba(8, 4, 18, 0.62)"; ctx.fillRect(Math.round(player.x - 10), Math.round(player.y) - 1, 20, 3);
     const row = (player.animState === "run" ? 2 : player.animState === "jump" ? 4 : 0) + (player.facing === 1 ? 0 : 1);
-    const col = Math.floor(player.animTime) % 8, drawX = Math.round(player.x - CELL / 2), drawY = Math.round(player.y - FOOT_Y);
+    const col = Math.floor(player.animTime) % 8;
+    const drawX = Math.round(player.x) - 48, drawY = Math.round(player.y) - FOOT_Y - 24;
+    const wp = WEAPONS[player.weaponIdx];
+    const usedGL = IMGS.normal && useNormalLight && NormalLitRenderer.ready && NormalLitRenderer.render(col, row, player.x, player.y - 26, player.facing === -1, lights, player.hurtFlash > 0 ? 0.0085 * prefs.flash : 0);
+    const pose = HeroPose.render(usedGL ? NormalLitRenderer.canvas : IMGS.atlas, col, row,
+      player, wp.kind, reduceMotion, prefs.flash && player.muzzleFlash > 0 && wp.col);
+    for (const g of ghosts) {
+      ctx.save();
+      ctx.globalAlpha = (g.life / .18) * .45;
+      ctx.translate(Math.round(g.x), Math.round(g.y) - FOOT_Y - 24);
+      ctx.scale(g.facing * player.facing, 1);
+      ctx.drawImage(pose, -48, 0);
+      ctx.restore();
+    }
     if (!player.onGround && hasMark("f3_w")) {
       ctx.save();
       ctx.strokeStyle = "#75dfff88"; ctx.setLineDash([4, 7]);
@@ -5301,7 +5317,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       ctx.save();
       ctx.globalAlpha = 0.45;
       ctx.filter = "sepia(1) hue-rotate(260deg) saturate(4)";
-      ctx.drawImage(IMGS.atlas, col * CELL, row * CELL, CELL, CELL, Math.round(phantomX()) - 24, drawY, 48, 48);
+      ctx.drawImage(pose, Math.round(phantomX()) - 36, drawY + 6, 72, 72);
       ctx.restore();
     }
     if (player.hurtFlash > 0) {
@@ -5316,14 +5332,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
       ctx.restore();
     }
     if (player.invuln > 0 && player.dashTimer <= 0 && Math.floor(time * 12) % 2 === 0) ctx.globalAlpha = 1 - prefs.flash * 0.0045;
-    const usedGL = IMGS.normal && useNormalLight && NormalLitRenderer.ready && NormalLitRenderer.render(col, row, player.x, player.y - 26, player.facing === -1, lights, player.hurtFlash > 0 ? 0.0085 * prefs.flash : 0);
-    if (usedGL) ctx.drawImage(NormalLitRenderer.canvas, drawX, drawY); else ctx.drawImage(IMGS.atlas, col * CELL, row * CELL, CELL, CELL, drawX, drawY, CELL, CELL);
+    ctx.drawImage(pose, drawX, drawY);
     ctx.globalAlpha = 1;
-
-    const wp = WEAPONS[player.weaponIdx], gx = Math.round(player.x + player.facing * 4), gy = Math.round(player.y - 24);
-    ctx.save(); ctx.translate(gx, gy); ctx.rotate(player.aimAngle); ctx.scale(1, Math.cos(player.aimAngle) < 0 ? -1 : 1); ctx.rotate(Math.PI * 0.25);
-    drawIcon(ctx, wp.iconSheet, wp.iconIdx, -6, -12, 18); ctx.restore();
-    if (prefs.flash && player.muzzleFlash > 0) { const mx = gx + Math.cos(player.aimAngle) * 14, my = gy + Math.sin(player.aimAngle) * 14; ctx.fillStyle = "#fff"; ctx.fillRect(Math.round(mx - 3), Math.round(my - 3), 6, 6); ctx.fillStyle = wp.col; ctx.fillRect(Math.round(mx - 5), Math.round(my - 2), 10, 4); }
     if (canPlay() && !touchState.enabled) { const mx = Math.round(mouse.x), my = Math.round(mouse.y); ctx.fillStyle = "#35e6ff"; ctx.fillRect(mx - 5, my, 3, 1); ctx.fillRect(mx + 3, my, 3, 1); ctx.fillRect(mx, my - 5, 1, 3); ctx.fillRect(mx, my + 3, 1, 3); ctx.fillStyle = "#ff1e97"; ctx.fillRect(mx, my, 1, 1); }
   }
 
