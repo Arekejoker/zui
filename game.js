@@ -1088,6 +1088,7 @@
       }
     }
     setBounds(target.stage);
+    combatFX.reset();
     curRoom = target; curRoom.visited = true; roomFade = 0.24; hitstop = 0;
     solidDecks = target.platforms.filter(p=>p.solid);
     aimBlocked = false;
@@ -1387,7 +1388,9 @@
       particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20, life: 0.16 + Math.random() * 0.28, maxLife: 0.44, size: Math.random() < 0.35 ? 3 : 2, col });
     }
   }
-  function addFloatText(x, y, text, col = "#fff") { floatTexts.push({ x, y, text, col, life: 0.72, vy: -26 }); }
+  function addFloatText(x, y, text, col = "#fff", crit = false) {
+    floatTexts.push({ x, y, text, col, crit, life: .72, vy: crit ? -44 : -26 });
+  }
   function spawnLootDrop(x, y, guaranteed = null) {
     const kind = guaranteed || (Math.random() < 0.54 ? "coin" : Math.random() < 0.28 ? "heart" : Math.random() < 0.46 ? "egg" : Math.random() < 0.56 ? "bomb" : "key");
     const drop={ kind, x, y: y - 6, vx: (Math.random() - 0.5) * 92, vy: -125 - Math.random() * 55 };
@@ -1571,6 +1574,7 @@
     burstParticles(br.x + br.w / 2, br.y + br.h / 2, "#35e6ff", 6, 80);
     if (br.hp <= 0) {
       CyberAudio.explode();
+      combatFX.burst(br.x+br.w/2, br.y+br.h/2, 28, "#69e7ff");
       burstParticles(br.x + br.w / 2, br.y + br.h / 2, "#ffe36e", 16, 120);
       if (br.loot==="key") spawnLootDrop(br.x + br.w/2, br.y, "key").cacheKey=true;
       else if (br.cache) spawnLootDrop(br.x + br.w/2, br.y, "coin");
@@ -1592,7 +1596,8 @@
   }
 
   function explodeAt(x, y, rad = 60, dmg = 88, col = "#ff1e97") {
-    shake = Math.max(shake, 8.5); hitstop = 0.04; CyberAudio.explode();
+    shake = Math.max(shake, 8.5); hitstop = 0.04; CyberAudio.explode(2);
+    combatFX.burst(x, y, Math.min(72, rad*.88), col, 3);
     burstParticles(x, y, col, 26, 175); burstParticles(x, y, "#ffe36e", 14, 130);
     particles.push({ x, y, vx: 0, vy: 0, life: 0.22, maxLife: 0.22, ringRad: rad, col });
     if (curRoom.secretWall && !curRoom.secretWall.opened) {
@@ -1679,6 +1684,8 @@
     const isCrit = Math.random() < Math.min(0.95, st.critChance + feverCrit);
     const finalDmg = Math.round(dmg * (isCrit ? 2.5 : 1.0) * (cryoLvl > 0 && e.chill > 0 ? 1.25 : 1.0));
     const dealt = takeHit(e, finalDmg);
+    const dir = Math.sign(bulletVx || e.x - player.x || 1);
+    combatFX.hit(e.x - dir*e.r*.45, e.y, col, isCrit, dir);
     // Keep the target under the cursor during the first aiming lesson.
     if (!tutState && e.type !== "boss") {
       const kbDir = bulletVx !== 0 ? Math.sign(bulletVx) : Math.sign(e.x - player.x || 1);
@@ -1686,9 +1693,10 @@
     }
     if (cryoLvl > 0) e.chill = Math.max(e.chill, 1.8 + cryoLvl * 0.6);
     if (isCrit) { CyberAudio.crit(); shake = Math.max(shake, 2.2); } else CyberAudio.hit();
-    addFloatText(e.x + (Math.random() - 0.5) * 10, e.y - e.r - 4, isCrit ? `⚡${dealt}!` : `${dealt}`, isCrit ? "#ffe36e" : cryoLvl > 0 ? "#6be8ff" : col);
+    addFloatText(e.x + (Math.random() - 0.5) * 10, e.y - e.r - 4, isCrit ? `⚡${dealt}!` : `${dealt}`, isCrit ? "#ffe36e" : cryoLvl > 0 ? "#6be8ff" : col, isCrit);
     if (novaLvl > 0) {
       const rad = 30 + novaLvl * 14;
+      if (e.hp > 0) combatFX.burst(e.x, e.y, Math.min(31,rad*.56), "#ff1e97");
       particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.16, maxLife: 0.16, ringRad: rad, col: "#ff1e97" });
       for (const oe of curRoom.enemies) if (oe !== e && Math.hypot(oe.x - e.x, oe.y - e.y) <= rad + oe.r) { takeHit(oe, 10 + novaLvl * 8); }
     }
@@ -1697,6 +1705,7 @@
       for (const oe of curRoom.enemies) {
         if (oe !== e && jumps < 1 + chainLvl && Math.hypot(oe.x - e.x, oe.y - e.y) < 120) {
           jumps++; takeHit(oe, Math.round(finalDmg * 0.55));
+          combatFX.hit(oe.x, oe.y, "#5ceeff");
           lightnings.push({ x1: e.x, y1: e.y, x2: oe.x, y2: oe.y, life: 0.14, col: "#5ceeff" });
         }
       }
@@ -2638,6 +2647,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     dismissDialogs();
     running = gameOver = false;
     setBounds(null);
+    combatFX.reset();
     player = floor = curRoom = floorPortal = tutState = null;
     updateGuidance();
     defeat = null;
@@ -2742,6 +2752,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
   // Keep device preferences independent from the campaign and practice snapshots.
   const preferenceKey = "pride_options_v1";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const combatFX = createCombatFX(reduceMotion);
   const defaults = { music: 65, sfx: 80, shake: reduceMotion ? 0 : 55, flash: reduceMotion ? 0 : 65,
     light: true, touch: ("ontouchstart" in window || navigator.maxTouchPoints > 0) && window.innerWidth <= 1080 };
   const prefs = { ...defaults };
@@ -3041,7 +3052,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
     kills++; combo = Math.min(18, combo + 1); comboTimer = 3.2;
     score += (e.type === "boss" ? 2500 : e.type === "lust_clone" ? 80 : 130) * combo; lastKillPos = { x: e.x, y: e.y };
     shake = Math.max(shake, e.type === "boss" ? 12 : 4); hitstop = e.type === "boss" ? 0.08 : 0.02;
-    CyberAudio.explode();
+    const pCol = e.sinId === "envy" ? "#25ff99" : e.sinId === "lust" ? "#ff388c" : e.sinId === "astral" ? "#ffe36e" : "#ff1e97";
+    const weight = combatFX.defeat(e, pCol, combo >= 10, view);
+    CyberAudio.explode(weight);
     if (e.type === "kamikaze") {
       explodeAt(e.x, e.y, 46, 36, e.sinId === "lust" ? "#ff388c" : "#ff6624");
       if (e.sinId === "reactor") {
@@ -3050,7 +3063,6 @@ ${wp.skillName} · ${wp.skillDesc}`;
         for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; enemyBullets.push({ source: enemyName(e) + " · 弹幕", x: e.x, y: e.y, vx: Math.cos(a) * 102, vy: Math.sin(a) * 102, r: 3.2, col: "#ff4da6" }); }
       }
     } else {
-      const pCol = e.sinId === "envy" ? "#25ff99" : e.sinId === "lust" ? "#ff388c" : e.sinId === "astral" ? "#ffe36e" : "#ff1e97";
       burstParticles(e.x, e.y, pCol, e.type === "boss" ? 48 : 18, 150); burstParticles(e.x, e.y, "#35e6ff", 14, 130);
     }
     runHook("onKill", hookApi);
@@ -3111,6 +3123,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
   function step(dt) {
     if (paused || hubOpen || draftOpen || guideOpen) return;
+    combatFX.tick(dt);
     if (defeat && (defeat.age += dt) >= 0.64) defeat = null;
     if (!vnActive && !gameOver) time += dt;
     if (toastTimer > 0 && (toastTimer -= dt) <= 0) elToast.classList.remove("show");
@@ -4129,6 +4142,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       if (bb.x < WALL_L + 8 || bb.x > WALL_R - 8) { bb.vx = -bb.vx * 0.75; bb.x = Math.max(WALL_L + 8, Math.min(WALL_R - 8, bb.x)); }
       if (bb.y >= FLOOR_Y - 7) { bb.y = FLOOR_Y - 7; bb.vy = -Math.abs(bb.vy) * 0.72; CyberAudio.bounce(); }
       if (bb.fuse <= 0) {
+        combatFX.burst(bb.x, bb.y, 34, bb.col);
         CyberAudio.explode(); burstParticles(bb.x, bb.y, bb.col, 18, 130);
         for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; enemyBullets.push({ source: "暴食 · 跳弹碎片", x: bb.x, y: bb.y, vx: Math.cos(a) * 105, vy: Math.sin(a) * 105, r: 3.2, col: "#ffe36e" }); }
         if (Math.hypot(player.x - bb.x, (player.y - 20) - bb.y) < 34) damagePlayer(1, "暴食 · 跳弹爆炸");
@@ -4946,6 +4960,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
   function drawWorldEntities() {
     if (!curRoom || !assetsReady) return;
     const bRow = getBiomeRow(floor ? floor.biome : window.CyberDungeon.BIOMES[0]);
+    combatFX.drawBursts(ctx, prefs.flash);
     for (const fp of firePools) {
       ctx.fillStyle = Math.sin(time * 24 + fp.x) > 0 ? "#ff6633" : "#ff1e97"; ctx.fillRect(Math.round(fp.x - fp.w / 2), Math.round(fp.y - 4), fp.w, 4);
       ctx.fillStyle = "#ffe36e"; ctx.fillRect(Math.round(fp.x - fp.w / 3), Math.round(fp.y - 6), Math.round(fp.w * 0.66), 3);
@@ -5216,6 +5231,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     }
 
     if (defeat) bossArt.dissolve(ctx, IMGS, defeat);
+    combatFX.drawHits(ctx, prefs.flash);
 
     for (const bm of bombs) { ctx.save(); if (prefs.flash && Math.floor(time * 8) % 2 === 0) ctx.filter = "brightness(" + (1 + 0.012 * prefs.flash) + ")"; drawIcon(ctx, 0, 10, bm.x - 9, bm.y - 9, 18); ctx.restore(); }
 
@@ -5281,8 +5297,18 @@ ${wp.skillName} · ${wp.skillDesc}`;
       ctx.textAlign = "center";
       for (const f of floatTexts) {
         const fx = screenX(f.x), fy = screenY(f.y);
-        ctx.lineWidth = 3; ctx.strokeStyle = "#080510"; ctx.strokeText(f.text, fx, fy);
-        ctx.fillStyle = f.col; ctx.fillText(f.text, fx, fy);
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.globalAlpha = Math.min(1, f.life*6);
+        if (f.crit) {
+          const scale = 1.26 + (reduceMotion ? 0 : .6 * Math.max(0,(f.life-.57)/.15));
+          ctx.scale(scale,scale);
+          if (!reduceMotion) ctx.rotate(-.12);
+        }
+        ctx.lineWidth = 3; ctx.strokeStyle = f.crit ? "#601331" : "#080510";
+        ctx.strokeText(f.text, 0, 0);
+        ctx.fillStyle = f.col; ctx.fillText(f.text, 0, 0);
+        ctx.restore();
       }
       ctx.restore();
       ctx.imageSmoothingEnabled = false;
@@ -5339,8 +5365,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
   let renderShakeX = 0, renderShakeY = 0;
   function render() {
-    const amplitude = canPlay() ? shake * prefs.shake / 200 : 0;
-    renderShakeX = Math.round(Math.sin(time * 119) * amplitude);
+    const strength = canPlay() ? prefs.shake / 100 : 0;
+    const amplitude = shake * strength / 2;
+    renderShakeX = Math.round(Math.sin(time * 119) * amplitude + strength * combatFX.kick());
     renderShakeY = Math.round(Math.sin(time * 163) * amplitude);
     ctx.save();
     ctx.setTransform(view.scale, 0, 0, view.scale, renderShakeX*2-view.x*view.scale, renderShakeY*2-view.y*view.scale);

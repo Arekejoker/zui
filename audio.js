@@ -10,6 +10,7 @@ window.CyberAudio = (() => {
   let mood = "normal", duck = false;
   // Audio noise must never advance the dungeon or loot generator.
   let noiseSeed = 7139;
+  let lastImpact = -1, lastBlast = -1, lastWeight = 0;
   function randomAudio() {
     noiseSeed = (Math.imul(noiseSeed, 1664525) + 1013904223) >>> 0;
     return noiseSeed / 4294967296;
@@ -233,10 +234,32 @@ window.CyberAudio = (() => {
     jump() { tone(260, 0.09, "triangle", 0.06, 540); },
     dash() { noise(0.06, 0.05); tone(480, 0.07, "sine", 0.05, 960); },
     bounce() { tone(520, 0.05, "triangle", 0.04, 780); },
-    hit() { tone(180, 0.045, "square", 0.045, 90); },
-    crit() { tone(980, 0.06, "square", 0.055, 1480); },
+    hit() {
+      if (!sfxEnabled || !effectsVolume || !ensure() || ctx.currentTime-lastImpact < .032) return;
+      lastImpact = ctx.currentTime;
+      tone(340, .04, "square", .043, 95);
+      tone(148, .085, "sine", .095, 56);
+    },
+    crit() {
+      if (!sfxEnabled || !effectsVolume || !ensure() || ctx.currentTime-lastImpact < .016) return;
+      lastImpact = ctx.currentTime;
+      tone(1060, .065, "square", .047, 1550);
+      tone(228, .14, "triangle", .15, 53);
+      tone(1860, .065, "sine", .038, 880, .045);
+    },
     hurt() { noise(0.14, 0.11); tone(150, 0.16, "sawtooth", 0.09, 55); },
-    explode() { noise(0.24, 0.14); tone(120, 0.22, "sawtooth", 0.1, 35); },
+    explode(weight = 1) {
+      // Merge simultaneous blasts, but let a bigger finish cut through.
+      if (!sfxEnabled || !effectsVolume || !ensure()) return;
+      if (ctx.currentTime-lastBlast < .072 && weight <= lastWeight) return;
+      lastBlast = ctx.currentTime;
+      lastWeight = weight;
+      noise(.17+.048*weight, .11);
+      tone(180, .1, "sawtooth", .074, 44);
+      tone(112, .19+.065*weight, "sine", .16, 34);
+      if (weight > 1) tone(144, .24, "triangle", .12, 48, .082);
+      if (weight === 3) tone(94, .42, "sine", .15, 32, .28);
+    },
     pickup() { tone(660, 0.06, "square", 0.06, 880); tone(990, 0.09, "square", 0.06, 1320, 0.06); },
     relic() {
       [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.12, "triangle", 0.075, f * 1.03, i * 0.065));
