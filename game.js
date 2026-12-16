@@ -2444,9 +2444,8 @@
   mmCanvas.addEventListener("click", (e) => {
     if (!canPlay()) return;
     if (!curRoom.cleared) { showToast("🔒 战斗中无法传送", "清完当前房间即可点击小地图瞬移！"); return; }
-    const rect = mmCanvas.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * mmCanvas.width;
-    const my = ((e.clientY - rect.top) / rect.height) * mmCanvas.height;
+    const point = localPoint(mmCanvas, e.clientX, e.clientY);
+    const mx = point.x * mmCanvas.width, my = point.y * mmCanvas.height;
     for (const r of mmRoomRects) {
       if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h && r.key !== curRoom.key) {
         CyberAudio.dash(); enterRoom(r.key, null); showToast("⚡ 传送石瞬移", `抵达 ${curRoom.signText}`); return;
@@ -2456,9 +2455,9 @@
 
   // ── Input & Quick-Warp Buttons ────────────────────────────────────────────
   function updateMousePos(e) {
-    const rect = canvas.getBoundingClientRect();
-    mouse.u = (e.clientX - rect.left) / rect.width;
-    mouse.v = (e.clientY - rect.top) / rect.height;
+    const point = localPoint(canvas, e.clientX, e.clientY);
+    mouse.u = point.x;
+    mouse.v = point.y;
     mouse.x = view.x + mouse.u * view.w;
     mouse.y = view.y + mouse.v * view.h;
   }
@@ -2656,6 +2655,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
   function leaveTitle(start) {
     if (elOverlay.inert || !assetsReady) return;
+    if (handheld && portrait.matches && landscapeMode === null) enterLandscape();
     CyberAudio.unlock();
     if (reduceMotion) return start();
     elOverlay.inert = true;
@@ -2838,10 +2838,73 @@ ${wp.skillName} · ${wp.skillDesc}`;
   }
   const joyBase = $("joy-base"), joyKnob = $("joy-knob");
   let joyPid = null;
+  // A locked portrait browser gets the same landscape scene as a rotated phone.
+  // Never rotate twice if the browser subsequently changes the viewport itself.
+  const portrait = matchMedia("(orientation: portrait)");
+  const handheld = navigator.maxTouchPoints > 0 || matchMedia("(pointer: coarse)").matches;
+  let landscapeMode = null; // false means the player explicitly left landscape mode
+  let rotated = false;
+  const fullscreen = () => document.fullscreenElement === document.documentElement;
+
+  function syncDisplay() {
+    const turn = landscapeMode === true && portrait.matches;
+    if (rotated !== turn) {
+      rotated = turn;
+      document.body.classList.toggle("rotated", rotated);
+      clearKeys();
+    }
+    const portraitTip = portrait.matches && !rotated;
+    const leave = rotated || fullscreen();
+    const label = leave ? (rotated ? "退出横屏" : "退出全屏") : portrait.matches ? "横屏游玩" : "全屏";
+    const available = leave || portrait.matches || (handheld && document.fullscreenEnabled);
+    $("menu-display").hidden = !available || portraitTip;
+    $("pause-display").hidden = !available;
+    $("menu-display").textContent = $("pause-display").textContent = label;
+  }
+
+  async function enterLandscape() {
+    landscapeMode = true;
+    syncDisplay();
+    try {
+      if (!fullscreen() && document.fullscreenEnabled) await document.documentElement.requestFullscreen();
+      if (landscapeMode && fullscreen()) await screen.orientation?.lock?.("landscape");
+    } catch { /* Some in-app browsers allow neither fullscreen nor locking. */ }
+    syncDisplay();
+  }
+
+  function exitLandscape() {
+    landscapeMode = false;
+    if (fullscreen()) {
+      try { screen.orientation?.unlock?.(); } catch { /* No native lock. */ }
+      document.exitFullscreen().catch(syncDisplay);
+    }
+    syncDisplay();
+  }
+
+  $("rotate-play").onclick = enterLandscape;
+  $("menu-display").onclick = $("pause-display").onclick = () => {
+    if (fullscreen() || rotated) exitLandscape();
+    else enterLandscape();
+  };
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) landscapeMode = false;
+    syncDisplay();
+  });
+  window.addEventListener("resize", syncDisplay);
+  portrait.addEventListener("change", () => { clearKeys(); syncDisplay(); });
+  syncDisplay();
+
+  // Normalize hits in the unrotated element's coordinate space.
+  function localPoint(element, clientX, clientY) {
+    const r = element.getBoundingClientRect();
+    const x = (clientX - r.left) / r.width, y = (clientY - r.top) / r.height;
+    return rotated ? { x:y, y:1-x } : { x, y };
+  }
+
   function updateJoy(clientX, clientY) {
-    const r = joyBase.getBoundingClientRect();
-    const dx = clientX - (r.left + r.width / 2), dy = clientY - (r.top + r.height / 2);
-    const maxR = r.width * 0.36;
+    const point = localPoint(joyBase, clientX, clientY);
+    const dx = (point.x - .5) * joyBase.offsetWidth, dy = (point.y - .5) * joyBase.offsetHeight;
+    const maxR = joyBase.offsetWidth * 0.36;
     const dist = Math.hypot(dx, dy) || 1;
     const clamped = Math.min(dist, maxR);
     const nx = (dx / dist) * (clamped / maxR), ny = (dy / dist) * (clamped / maxR);
@@ -2853,7 +2916,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
   joyBase.addEventListener("pointerdown", (e) => { if (!canPlay()) return; CyberAudio.unlock(); joyPid = e.pointerId; joyBase.setPointerCapture(e.pointerId); updateJoy(e.clientX, e.clientY); });
   joyBase.addEventListener("pointermove", (e) => { if (e.pointerId === joyPid) updateJoy(e.clientX, e.clientY); });
   const resetJoy = (e) => { if (e.pointerId === joyPid) { joyPid = null; touchState.moveX = 0; touchState.drop = false; joyKnob.style.transform = ""; } };
-  joyBase.addEventListener("pointerup", resetJoy); joyBase.addEventListener("pointercancel", resetJoy);
+  for (const type of ["pointerup","pointercancel","lostpointercapture"]) joyBase.addEventListener(type, resetJoy);
 
   elTouchControls.querySelectorAll(".t-btn").forEach((btn) => {
     const act = btn.dataset.act;
