@@ -583,6 +583,70 @@ window.StreetArt = (() => {
     }
   }
 
+  // The alley opens onto the skyline. Keep the lower firing lane dark and
+  // reserve horizontal highlights for the actual walkable platforms.
+  function drawAlley(c,room) {
+    const {width:w,ground:h}=room.stage, roll=artRng(room.skylineSeed);
+    const box=(...args)=>rect(c,...args);
+    shaded(c,0,0,w,h,"#101737","#68517d");
+    halo(c,476,158,174,"#db7eb04d");
+    for (let j=0;j<3;j++) {
+      for (let x=0;x<w;) {
+        const y=54+j*86+roll(88), span=25+j*13+roll(38);
+        const shade=["#39345b","#202445","#111930"][j];
+        box(x,y,span,h-y,shade);
+        box(x+4,y-7,span/2,8,shade);
+        box(x+6,y-31,2,30,shade);
+        if(!roll(3)) box(x+6,y-32,2,2,"#ff879a");
+        for(let a=x+4;a<x+span-4;a+=7) for(let b=y+5;b<h-62;b+=10)
+          if(!roll(4))box(a,b,3,4,roll(4)?"#6395b07a":"#ffc88c93");
+        if(!roll(3)) box(x+span-6,y+2,2,50,roll(2)?"#60b7ce":"#bd679c");
+        x+=span+roll(7);
+      }
+    }
+    for(const right of [false,true]) {
+      c.save();
+      if(right){c.translate(w,0);c.scale(-1,1);}
+      const glow=right?"#68d9da":"#eb839c";
+      const edge=right?189:151;
+      box(0,0,edge,h,"#10162c");
+      for(let y=0;y<h;y+=8) for(let x=(y%16)-10;x<edge-18;x+=19)
+        box(x,y,18,7,roll(3)?"#151e35":"#1b233c");
+      for(let y=31;y<h-80;y+=89) {
+        box(38,y,81,58,ink);
+        for(let x=42;x<118;x+=19) {
+          shaded(c,x,y+3,16,46,roll(3)?"#28334b":"#975965","#1a1d34");
+          box(x,y+17,16,3,ink);
+        }
+        box(30,y+56,97,6,"#293149");
+        for(let x=34;x<127;x+=7) box(x,y+33,2,23,ink);
+        box(30,y+31,97,3,ink);
+      }
+      box(edge-17,0,11,h,ink);
+      box(edge-14,0,3,h,"#404662");
+      for(let y=17;y<h;y+=49)box(edge-19,y,15,4,"#303850");
+      const sy=right?104:166;
+      box(edge,sy,35,4,ink);box(edge,sy+67,35,4,ink);
+      box(edge+4,sy-6,28,83,ink);
+      halo(c,edge+18,sy+36,89,glow+"38");
+      for(let k=0;k<3;k++){
+        const y=sy+4+k*22;
+        box(edge+10,y,16,14,glow);box(edge+12,y+2,12,10,"#2b233f");
+        box(edge+12,y+6,12,2,glow);box(edge+17,y+2,2,10,glow);
+      }
+      c.restore();
+    }
+    for(const [y,sag] of [[16,85],[30,79],[16,156]]) {
+      c.strokeStyle="#10162b";c.lineWidth=2;
+      c.beginPath();c.moveTo(0,y);c.quadraticCurveTo(w*.47,sag,w,y+27);c.stroke();
+    }
+    shaded(c,0,h-124,w,124,"#080e2000","#090e20");
+    for(let i=0;i<180;i++){
+      const x=roll(w);
+      box(x,h-18+roll(18),3+roll(14),1,x<w/2?"#d185ac47":"#83cce644");
+    }
+  }
+
   function build(room,groundAt) {
     const s=room.stage, W=s.width, Y=s.ground;
     const warm=s.kitchen || s.canopy;
@@ -604,7 +668,8 @@ window.StreetArt = (() => {
     const steel=palette?palette.slice(2):warm?["#544255","#654a50","#52404c"]:["#3e5065","#32455e","#45556a"];
 
     let backdrop;
-    if(s.shaft && s.sector) {
+    if(room.lesson==="intro" && !room.stage.sector) drawAlley(c,room);
+    else if(s.shaft && s.sector) {
       // The animated lift travels behind the walkable landings.
       backdrop=document.createElement("canvas");
       backdrop.width=W; backdrop.height=Y;
@@ -825,6 +890,13 @@ window.StreetArt = (() => {
     }
     if(art.rail) drawTrain(ctx,art.rail,t,cameraX);
     ctx.drawImage(art.layer,0,0);
+    if(room.lesson==="intro" && !room.stage.sector) {
+      for(let i=0;i<115;i++) {
+        const y=(i*193+t*(i%2?184:242))%369;
+        const x=205+(i*137)%398-y*.09;
+        rect(ctx,x,y,1,4+i%5,"#a0ddff36");
+      }
+    }
     if(art.rail) {
       ctx.save();
       drawCircuit(ctx,room,t);

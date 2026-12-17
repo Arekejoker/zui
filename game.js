@@ -693,12 +693,14 @@
     $("rc-epilogue").textContent = Story.practice ? "本次试玩的奖励与纪录仅供体验，正式冒险进度已保留。" : end.epilogue;
     $("rc-choices").textContent = [choiceSummary(), routeSummary(), activeRules(player),
       isVictory && !Story.practice ? "酒吧 · 权柄与结局可查看图鉴、设置新冒险规则" : ""].filter(Boolean).join("\n");
-    $("rc-combat").textContent = [!isVictory && player.lastHit ? "最后受伤 · " + player.lastHit : "", pets.length ? petSummary() : ""].filter(Boolean).join(" ｜ ");
+    const retryHint = !isVictory && curRoom?.lesson ? lessonRetryHint(player.lastHit || "") : "";
+    $("rc-combat").textContent = [!isVictory && player.lastHit ? "最后受伤 · " + player.lastHit : "", retryHint, pets.length ? petSummary() : ""].filter(Boolean).join(" ｜ ");
     $("rc-score").textContent = String(score);
     $("rc-kills").textContent = String(kills);
     $("rc-floor").textContent = `F${floor ? floor.floorNum : 1}`;
     $("rc-crys").textContent = `+${runCrystals}💎`;
-    $("btn-rc-retry").textContent = Story.practice && curRoom?.dockTrial ? "重试货站" : "再来一局";
+    $("btn-rc-retry").textContent = Story.practice && curRoom?.dockTrial ? "重试货站"
+      : Story.practice && curRoom?.lesson ? "重试本房" : "再来一局";
     elRunCard.dataset.result = isVictory ? "win" : "loss";
     elRunCard.classList.add("show");
     updateGuidance();
@@ -993,6 +995,10 @@
             room.lasers, room.barricades, room.hazards, room.props, room.pickups, room.enemies,
             room.shopItems, room.pedestals].every(Array.isArray)) return null;
         const stage = room.stage;
+        if (!CyberDungeon.matchesLesson(floorNum,room)) return null;
+        const alley = floorNum === 1 && room.lesson === "intro";
+        if (alley && (floorNum !== 1 || room.routeStep !== 1 || stage?.name !== "雨夜小巷" ||
+            stage.width !== 800 || stage.ground !== 402 || !room.doors.U || !room.doors.R)) return null;
         if (stage && (room.type !== "combat" || ![800,1056].includes(stage.width) ||
             ![402,546,834].includes(stage.ground) ||
             (stage.banks && (!Array.isArray(stage.banks) || stage.banks.some(p =>
@@ -1005,7 +1011,7 @@
             (stage.rings && !Array.isArray(stage.rings)) ||
             (stage.shutter && (!stage.kitchen || stage.shutter.x !== 116 || stage.shutter.y !== 186 ||
               stage.shutter.w !== 184 || !room.props.some(p=>p.kind==="lever"))) ||
-            (!stage.pad && !stage.shutter && !(stage.dock && room.props.some(p=>p.kind==="locker"))) ||
+            (!alley && !stage.pad && !stage.shutter && !(stage.dock && room.props.some(p=>p.kind==="locker"))) ||
             (stage.pad && (!Number.isFinite(stage.pad.x) || !Number.isFinite(stage.pad.y))) ||
             (room.doors.U && stage.north !== 186))) return null;
         if (room.props.some(p => (p.kind === "eggStand" && p.cost!==6) ||
@@ -1090,7 +1096,8 @@
   function startFloor(floorNum, triggerStory = true, options = {}) {
     tutState = null;
     floor = generateFloor(floorNum, SOUVENIRS, {
-      guidedStart: triggerStory && !Story.practice && floorNum === 1,
+      firstPass: !Story.save.defeated.includes(floorNum),
+      guidedStart: triggerStory && !Story.practice,
       echo: Story.save.defeated.includes(floorNum - 1) || options.event === "echo", ...options,
     });
     if (Story.practice && player.exploration) delete player.exploration[floorNum];
@@ -1150,7 +1157,7 @@
     updateCombatDisplay();
     $("stage-wrap").style.setProperty("--sin", floor.biome.accent1);
     $("boss-cue").textContent = "";
-    player.treasury = floor.floorNum === 6 && curRoom.type === "boss";
+    player.treasury = floor.floorNum === 6 && (curRoom.type === "boss" || curRoom.lesson==="twist");
     bullets = []; enemyBullets = []; slashes = []; beams = []; lightnings = []; firePools = []; blackHoles = [];
     bombs = []; bossBombs = []; shockwaves = []; cryoPillars = []; shells = []; floatTexts = []; floorPortal = null;
 
@@ -1164,7 +1171,7 @@
       player.y = FLOOR_Y;
     }
     // On a phone, leave the thumb pad clear on the first approach from the bar.
-    if (touchState.enabled && (isFirstFight() || target.dockTrial) && !target.spawned && fromDir === "R") {
+    if (touchState.enabled && (isFirstFight() || target.dockTrial || target.lesson==="intro") && !target.spawned && fromDir === "R") {
       const x = Math.round(view.w*.24);
       if (!target.barricades.some(b => x > b.x-12 && x < b.x+b.w+12)) {
         player.x = x;
@@ -1241,6 +1248,35 @@
   const bossHealth = [2650, 3600, 4650, 5600, 6650, 13300];
   const bossPressure = [68, 84, 101, 116, 130, 142];
   let enemyUid = 1;
+  // Lock the line before firing. The second wave adds one delayed pursuer.
+  function spawnAlleyWave(room) {
+    const side = player.x < view.x + view.w/2 ? 1 : -1;
+    const post = room.reinforced ? player.x + side * Math.min(260, view.w*.42) : 414;
+    const spawn = (type,x,r,cd) => {
+      const hp = vitality[type][0];
+      room.enemies.push({uid:enemyUid++, type, x, y:FLOOR_Y-r, r, hp, maxHp:hp, cd,
+        sinId:floor.biome.id, vx:0, vy:0, flash:0, chill:0, stun:0, aimWarn:0, aimA:0});
+    };
+    spawn("sniper",post,14,1.65);
+    if (room.reinforced) {
+      spawn("hopper",player.x+side*150,13,2.2);
+      addFloatText(post,FLOOR_Y-58,"最后一波","#ffdb83");
+    }
+  }
+
+  // First-clear encounters use a short opening line and a staggered follow-up.
+  // Keep upper guards on the shaft and a single real siren among the doubles.
+  function lessonLineup(room) {
+    const pairs = {
+      reactor:[["shield"],["hopper","turret"],["kamikaze","shield","kamikaze","turret"]],
+      cryo:[["sniper"],["sniper","hopper"]],
+      lust:[["lust_siren"],["lust_siren","hopper"],["lust_siren","drone","mage"],["lust_siren","sniper","drone","hopper"]],
+      envy:[["sniper"],["sniper","shield"],["envy_shade","sniper","drone"],["envy_shade","sniper","drone","hopper"]],
+      astral:[["drone"],["drone","turret"]]
+    };
+    return pairs[room.stage.sector][room.routeStep-1] || room.stage.formation.slice(0,room.routeStep+1);
+  }
+
   function spawnRoomEnemies(room, waveOverride = null) {
     const f = floor.floorNum;
     const b = floor.biome;
@@ -1285,7 +1321,11 @@
     }
 
     const stage = room.stage;
-    const roster = stage?.formation || (!stage || b.id !== "neon_bar" ? sinCfg.pool
+    if (f===1 && room.lesson === "intro") return spawnAlleyWave(room);
+    const practice = f===1 && room.lesson === "practice";
+    const lesson = stage?.sector && room.lesson;
+    const lineup = lesson && lessonLineup(room);
+    const roster = practice ? ["sniper","drone"] : stage?.formation || (!stage || b.id !== "neon_bar" ? sinCfg.pool
       : stage.kitchen ? ["drone","turret","hopper","turret"]
       : stage.canopy ? ["hopper","hopper","drone","drone"]
       : stage.court ? ["drone","drone","turret","turret"]
@@ -1307,9 +1347,9 @@
       if (separated.length) perches.splice(0,perches.length,...separated);
     }
     let perchIndex = 0;
-    const count = waveOverride ? (4 + waveOverride * 2) : Math.min(7, 3 + Math.min(4, f));
+    const count = lineup ? lineup.length : practice ? 2 : waveOverride ? (4 + waveOverride * 2) : Math.min(7, 3 + Math.min(4, f));
     for (let i = 0; i < count; i++) {
-      const kind = roster[(i + room.dist) % roster.length];
+      const kind = lineup ? lineup[i] : roster[(i + room.dist) % roster.length];
       let side = i % 2 === 0 ? WALL_L + 58 + Math.random() * 84 : WALL_R - 58 - Math.random() * 84;
       if (room.stage && Math.abs(side-player.x) < 146) side += side < W/2 ? 135 : -135;
       if (room.stage && (isFirstFight() || room.dockTrial) && touchState.enabled && player.x < W/3)
@@ -1382,6 +1422,24 @@
     }
     const elite = f <= 2 ? room.enemies.find(e => e.type === (f === 1 ? "drone" : "shield")) :
       room.enemies.find(e => ["mage", "sniper", "lust_siren", "envy_shade", "turret"].includes(e.type));
+    if (practice) {
+      const sniper = room.enemies.find(e => e.type === "sniper");
+      sniper.x = 480;
+      sniper.y = 258 - sniper.r;
+      return;
+    }
+    if (lesson) {
+      if (f===4) room.enemies.find(e=>e.type==="lust_siren").x=stage.width*.34;
+      if (room.routeStep<=2) {
+        for (const e of room.enemies) e.stun = room.routeStep===1 ? 1.2 : .45;
+      }
+      if (f===3 && room.lesson==="intro") {
+        // The first shot crosses the wall before it melts, even from the far door.
+        const sniper=room.enemies[0];
+        sniper.x=560; sniper.y=244; sniper.stun=0; sniper.cd=1.65;
+      }
+      if (f===4 || f===5 || room.routeStep<=2) return;
+    }
     if (elite) {
       elite.elite = f === 1 ? "饕餮领舞者" : f === 2 ? "熔炉重卫" : "精英 · " + enemyName(elite);
       elite.hp = elite.maxHp = Math.round((500 + (f-1)*140) * (waveOverride ? 1.25 : 1));
@@ -1396,10 +1454,14 @@
     if (!curRoom.stage || curRoom.type !== "combat" || curRoom.reinforced) return;
     curRoom.reinforced = true;
     const f = floor.floorNum;
+    if (f===1 && curRoom.lesson === "intro") return spawnAlleyWave(curRoom);
+    const practice = curRoom.lesson === "practice" || curRoom.lesson === "intro";
     const side = player.x < view.x + view.w/2 ? 1 : -1;
     const captain = ["hopper","drone","mage","lust_siren","envy_shade","drone"][f-1];
     const ground = captain === "hopper" || captain === "envy_shade";
     const types = [ground && FLOOR_Y > view.y + view.h ? "drone" : captain, "drone", "drone"];
+    if (practice) types.pop();
+    if (curRoom.lesson==="intro") types.pop();
     for (const [i,type] of types.entries()) {
       const x = Math.round(player.x + side * [248,167,328][i]);
       let y = type === "hopper" || type === "envy_shade" ? groundAt(x)-16 :
@@ -1408,10 +1470,10 @@
         if (x>deck.x-16 && x<deck.x+deck.w+16 && y>deck.y-16 && y<deck.y+(deck.h??14)+16)
           y = deck.y-20;
       }
-      const hp = i ? 45 + 8*f : 470 + 145*(f-1);
+      const hp = practice ? vitality[type][0] + (f-1)*vitality[type][1] : i ? 45 + 8*f : 470 + 145*(f-1);
       const e = { uid:enemyUid++, type, x,y, hp,maxHp:hp, vx:0,vy:0,r:14, facing:-side,
         sinId:floor.biome.id, flash:0,chill:0,stun:.45,cd:1.2+i*.35,dashCd:1.8,tpCd:3.2 };
-      if (!i) {
+      if (!i && !practice) {
         e.elite = "增援 · " + enemyName(e);
         e.resilience = 59 + 6*(f-1);
       }
@@ -1981,6 +2043,18 @@
     return null;
   }
 
+  function coinTrade(cost) {
+    const before=Math.round(100*hoardBonus(player));
+    const after=Math.round(100*hoardBonus({treasury:true,coins:player.coins-cost}));
+    return "持币增伤 "+before+"%→"+after+"%";
+  }
+
+  function repairPreview() {
+    if (player.coins<12) return "需 12 金币 · 可直接战斗";
+    const shield=Math.min(2,player.maxShield-player.shield);
+    return "12 金币修双台" + (shield ? " 盾+"+shield : "") + " · "+coinTrade(12);
+  }
+
   function propAction(p) {
     switch (p.kind) {
       case "cameo_npc": {
@@ -1995,11 +2069,12 @@
       case "iceEgg": return !p.used && curRoom.stage.powered && ["解冻","解冻宠蛋 · 6 金币"];
       case "mirrorBox": return !p.used && (p.ready ? ["开箱","领取镜匣 · "+p.prize] : ["查看","镜匣已锁 · 先穿绿镜"]);
       case "vault": return !p.used && (curRoom.stage.rings.every(r=>r.used)
-        ? ["领取", player.shield<player.maxShield ? "双环已亮 · 免费护盾 +1" : "护盾已满 · 金币 +3"]
-        : ["购买","护盾 +1 · 4 金币，穿双环免费"]);
+        ? ["领取", player.shield<player.maxShield ? "金库已开 · 免费护盾 +1" : "护盾已满 · 金币 +3"]
+        : ["购买",player.treasury && player.coins>=4 && player.shield<player.maxShield ?
+          "4 金币补盾 · "+coinTrade(4) : "护盾 +1 · 4 金币，点亮全部金环免费"]);
       case "mirror": return ["穿镜", p.to.y < p.y ? "穿镜到对面高台" : "穿镜返回地面"];
       case "supply": return !p.used && ["补给", "领取红心补给"];
-      case "repair": return !p.used && !curRoom.cleared && ["修复", "修复双台 · 花 12 金币"];
+      case "repair": return !p.used && !curRoom.cleared && ["修复", repairPreview()];
       case "echo": return !curRoom.gift && ["领取", "免费二选一 · " + echoGifts[p.gift]];
       case "workbench": return !curRoom.benchChoice && ["改装", "免费选一件 · " + (maxed(BY_ID[p.item]) ? "折换 6 金币" :
         ({ fire_trail:"冲刺和空中跳留火", arc_bounce:"撞墙弹射两次", egg_pack:"获得两枚宠蛋" }[p.item] || BY_ID[p.item].name))];
@@ -2101,7 +2176,7 @@
   }
 
   function isFirstFight() {
-    return !Story.practice && floor?.floorNum === 1 && curRoom?.routeStep === 1;
+    return floor?.floorNum === 1 && curRoom?.routeStep === 1 && (!Story.practice || curRoom.lesson==="intro");
   }
 
   const firstDoor = $("first-door");
@@ -2178,13 +2253,15 @@
       case "iceEgg": return curRoom.stage.powered ? side+"侧冻蛋可花 6 金币解冻" : "先踩碎"+side+"侧薄冰救蛋，踩踏板会封冻";
       case "spotlight": return side+"侧追光站 1 秒，得金币和无敌";
       case "mirrorBox": return p.ready ? side+"侧镜匣已解锁" : "穿绿镜解锁"+side+"侧镜匣";
-      case "vault": return curRoom.stage.rings.every(r=>r.used) ? side+"侧金库可免费领取" : "穿过两道金环，"+side+"侧金库免单";
+      case "vault": return curRoom.stage.rings.every(r=>r.used) ? side+"侧金库可免费领取" : "点亮全部金环，"+side+"侧金库免单";
     }
   }
 
   function takeLandmark(p) {
     let reward;
     if (p.kind==="valve" && !curRoom.cleared) {
+      curRoom.heat=null;
+      if (curRoom.lesson) curRoom.pulseIn=5;
       enemyBullets=[]; shockwaves=[];
       for (const e of curRoom.enemies) e.stun=Math.max(e.stun,3);
       reward="泄压 · 敌人定身 3 秒";
@@ -2210,7 +2287,7 @@
         if (!free) return showToast("护盾已满","补给会留在这里。");
         player.coins+=3; reward="金币 +3";
       } else {
-        if (player.coins<cost) return showToast("金币不足","穿过两道金环即可免单。");
+        if (player.coins<cost) return showToast("金币不足","点亮全部金环即可免单。");
         player.coins-=cost; player.shield++; reward="护盾 +1";
       }
     }
@@ -2219,6 +2296,141 @@
     addFloatText(player.x,player.y-54,reward,"#ffe36e");
     burstParticles(p.x,p.y-16,"#ffe36e",14,65);
     syncHud(); drawMinimap(); updateGuidance();
+  }
+
+  function lessonRetryHint(hit) {
+    if (hit.includes("过热")) return "在橙区冲刺泄压，或跳到高台";
+    if (hit.includes("冰柱")) return "先离开竖线，再用冰墙挡弹";
+    if (hit.includes("地刺") || hit.includes("熔岩")) return "可踩金色踏板封住地面陷阱";
+    if (hit.includes("嫉妒 · ")) return "绿线锁定后穿镜换位";
+    if (hit.includes("弹幕")) {
+      if (floor.floorNum===1) return "等子弹靠近再起跳";
+      if (floor.floorNum===4) return "追光中站稳一秒可获得无敌";
+      if (floor.floorNum===6) return "点亮全部金环，免费补盾";
+    }
+    return "";
+  }
+
+  function bossPreview() {
+    switch (floor.floorNum) {
+      case 1: return "半血后站在竖线之间";
+      case 2: return "橙区冲刺泄压，也能跳上平台";
+      case 3: return "避开冰柱，成墙后挡弹";
+      case 4: return "有地面倒影的才是真身";
+      case 5: return "影魔将复制" + WEAPONS[favoriteWeapon()].name;
+      case 6: return "持币增伤或花 12 金币修双台";
+    }
+  }
+
+  function lessonCue(touch) {
+    const r=curRoom, s=r.stage, intro=r.lesson==="intro";
+    if (s.sector==="reactor" && r.heat)
+      return (intro ? "演示 · " : "") + (touch ? "橙区点冲刺泄压，或跳离" : "橙区按 Shift 泄压，或跳离");
+    if (s.sector==="cryo" && cryoPillars.length) {
+      if (cryoPillars.some(p=>p.cover>0)) return "贴近地面，躲到蓝墙后挡弹";
+      return intro ? "演示 · 冰柱落下后变成掩体" : "先离开蓝色竖线，等冰柱变成墙";
+    }
+    if (s.sector==="lust" && r.enemies.some(e=>e.type==="lust_siren")) {
+      if (r.lesson==="master") return "看倒影找真身 · 追光里站稳 1 秒可无敌";
+      if (r.lesson==="twist") return "追光会换位 · 攻击有倒影的真身";
+      return intro ? "看她脚下的粉色倒影，锁定真身" : "没有倒影的是幻象 · 攻击有倒影的目标";
+    }
+    if (s.sector==="envy") {
+      const copying=r.enemies.find(e=>e.copyAngle!=null);
+      if (copying) return "避开复制攻击 · "+WEAPONS[copying.copy].name;
+      if (landmark() && !landmark().ready) return intro ?
+        (touch ? "靠近绿镜点「穿镜」，解锁镜匣" : "靠近绿镜按 E 换位，解锁镜匣") :
+        "穿绿镜换位避开射线，出镜短暂无敌";
+    }
+    if (s.sector==="astral") {
+      const left=s.rings.filter(ring=>!ring.used).length;
+      if (left && intro) return "跳进金环恢复空跳 · 落地可重试";
+      if (r.lesson==="twist") return "持币增伤 +" + Math.round(100*hoardBonus(player)) + "% · 每 10 枚加 5%，上限 20%";
+      if (left && landmark()) return "还剩 "+left+" 道金环 · 全亮免费补盾，也可花 4 金币";
+    }
+    return "";
+  }
+
+  function stepLesson(dt) {
+    const r=curRoom, s=r.stage;
+    if (s.sector==="lust" && r.lesson==="twist") {
+      const light=landmark();
+      if (!light?.stops || light.hold>0 || (player.onGround && player.y===light.y && Math.abs(player.x-light.x)<=26)) return;
+      light.moveIn=(light.moveIn ?? 4)-dt;
+      if (light.moveIn<=0) {
+        // Both posts are permanent platforms in 追光长廊. Never move mid-claim.
+        light.x=light.x===light.stops[0] ? light.stops[1] : light.stops[0];
+        light.moveIn=4;
+        burstParticles(light.x,light.y-8,"#ff93be",12,32);
+      }
+      return;
+    }
+    if (s.sector!=="reactor" && s.sector!=="cryo") return;
+    const demo=r.lesson==="intro";
+    const heat=r.heat;
+    if (heat) {
+      const zone=heat.zones[0];
+      const inside=player.x>=zone.x && player.x<=zone.x+zone.w && player.y>zone.y;
+      if (inside && player.dashTimer>0) {
+        r.heat=null;
+        addFloatText(player.x,player.y-48,"泄压成功","#90ffbd");
+        return;
+      }
+      if (heat.warning>0) heat.warning-=dt;
+      else {
+        if (inside && !demo) damagePlayer(1,"暴怒 · 地板过热");
+        if ((heat.active-=dt)<=0) r.heat=null;
+      }
+      return;
+    }
+    if (demo && r.demonstrated) return;
+    r.pulseIn=(r.pulseIn ?? (demo ? .35 : 1.2))-dt;
+    if (r.pulseIn>0 || player.y<FLOOR_Y-148 || view.y+view.h<FLOOR_Y) return;
+    r.pulseIn=4.2;
+    r.demonstrated=true;
+    if (s.sector==="reactor") {
+      const width=r.lesson==="twist" ? 202 : 132;
+      const x=Math.max(WALL_L,Math.min(WALL_R-width,player.x-width/2));
+      r.heat={zones:[{x,y:FLOOR_Y-32,w:width,h:32}],warning:1.1,active:1.1,color:"#ff9b42"};
+    } else {
+      const x=Math.max(WALL_L+45,Math.min(WALL_R-45,player.x+(demo ? 84 : 0)));
+      cryoPillars.push({x,warn:1.05,active:.42,demo});
+    }
+  }
+
+  function drawLessonReflections() {
+    const r=curRoom;
+    for (const e of r.enemies) {
+      if (e.type!=="lust_siren" || outsideView(e)) continue;
+      const x=Math.round(e.x), y=Math.round(e.y);
+      // A double is visual only. It never attracts auto-aim or locks an exit.
+      if (r.lesson!=="intro") {
+        const twin=Math.round(view.x+view.w-(x-view.x));
+
+        ctx.save();
+        ctx.globalAlpha=Math.min(.88,Math.max(0,(Math.abs(twin-x)-48)/60));
+        ctx.drawImage(IMGS.minionLust,0,0,128,128,twin-32,y-32,64,64);
+        ctx.restore();
+      }
+      // Use the nearest visible landing in the tower if the floor is off screen.
+      let base=groundAt(x);
+      if (base>view.y+view.h-12) {
+        const deck=r.platforms.find(p=>p.x<=x && p.x+p.w>=x && p.y>y+30 && p.y<view.y+view.h-8);
+        base=deck?.y ?? Math.round(view.y+view.h-18);
+      }
+      ctx.save();
+      // Project above the floor lip so opaque masonry and the thumb controls
+      // do not swallow the identifying mark.
+      if (touchState.enabled && (x-view.x<view.w*.18 || x-view.x>view.w*.78))
+        base=Math.min(base,view.y+view.h*.55);
+      ctx.translate(x,Math.max(y+48,base-2));
+      ctx.scale(1,-1);
+      ctx.globalAlpha=.8;
+      ctx.drawImage(IMGS.minionLust,0,0,128,128,-27,2,54,21);
+      ctx.fillStyle="#ff76b9"; ctx.fillRect(-23,0,46,2);
+      ctx.fillStyle="#fff2d4"; ctx.fillRect(-3,-3,6,3);ctx.fillRect(-1,-6,2,3);
+      ctx.restore();
+    }
   }
 
   function roomGoal(touch) {
@@ -2263,6 +2475,12 @@
         if (curRoom.enemies.length && curRoom.enemies.every(outsideView))
           return showGoal(waveTitle, "跟随红箭头找敌人，消灭两波开门");
         if (touch && aimBlocked) return showGoal(waveTitle, "前方有掩体 · 跳起或绕到另一侧");
+        if (curRoom.lesson === "intro") {
+          const warning = curRoom.enemies.some(e => e.aimWarn) || enemyBullets.some(b => (player.x-b.x)*b.vx > 0);
+          const cue = warning ? (touch ? "子弹靠近时点跳跃" : "子弹靠近时按空格") :
+            curRoom.enemies.some(e => e.type === "hopper") ? "先避开跳怪" : "清完两波开门";
+          return showGoal("首战 · 雨夜小巷 · " + (curRoom.reinforced ? "2/2" : "1/2"), attack + " · " + cue);
+        }
         if (!curRoom.reinforced) return showGoal(waveTitle, attack + " · 清完两波开门");
         return showGoal(waveTitle, player.skillCd <= 0 ?
           (touch ? "点「大招」消灭最后一波" : "按 R 放大招，消灭最后一波") :
@@ -2286,6 +2504,8 @@
         return showGoal(title, "消灭敌人开门 · 传送带向左，金色踏板展开上层走道");
       if (curRoom.stage?.canopy && !curRoom.stage.powered)
         return showGoal(title, "消灭敌人开门 · 上屋顶拿补给可展开雨棚挡弹");
+      const cue = curRoom.lesson && curRoom.stage?.sector && lessonCue(touch);
+      if (cue) return showGoal(title,cue);
       if (curRoom.stage?.shaft) {
         const valve=landmark();
         if (valve && Math.hypot(player.x-valve.x,player.y-valve.y)<150)
@@ -2315,6 +2535,10 @@
     }
     const route = guideRoute(touch);
     if (!route) return showGoal(title, "走近人物或物品查看操作");
+    if (curRoom.lesson === "twist" && curRoom.cleared)
+      return showGoal("战前整备 ｜ " + route.name, route.text + " · " + bossPreview());
+    if (firstClear && curRoom.lesson === "intro" && floor.rooms.get(curRoom.doors.U)?.pedestals.length)
+      return showGoal(title + " ｜ " + route.name, route.text + " · ↑ 宝库可免费领奖");
     const optional = { workshop:!curRoom.benchChoice && "改装", echo:!curRoom.gift && "补给",
       piano:!curRoom.piano?.solved && "演奏", shrine:!curRoom.offering && "献祭", shop:"购物",
       treasure:curRoom.pedestals.length && "领奖", arcade:"抽奖", challenge:!curRoom.challenge?.done && "试炼" }[curRoom.type];
@@ -2343,7 +2567,9 @@
     }
     if (!nextDoor) return null;
     const side = nextDoor, target = floor.rooms.get(curRoom.doors[side]);
-    const name = "主路 " + arrows[side] + " " + (target.type === "boss" ? floor.biome.sin.split(" ")[0]+"领主" : roomNames[target.type]);
+    const destination = target.type === "boss" ? floor.biome.sin.split(" ")[0]+"领主"
+      : target.lesson ? target.stage.name : roomNames[target.type];
+    const name = "主路 " + arrows[side] + " " + destination;
     const stage = curRoom.stage, north = stage?.north ?? 108;
     const step = (text, control, x, y, mark) => ({name, text, control, x, y, mark});
     const onDeck = solidDecks.some(p => player.x >= p.x-7 && player.x <= p.x+p.w+7 && Math.abs(player.y-p.y)<2);
@@ -2469,7 +2695,7 @@
         player.x = p.to.x; player.y = p.to.y;
         player.vx = player.vy = player.dashTimer = player.dropTimer = 0;
         player.onGround = true;
-        player.invuln = Math.max(.35, player.invuln);
+        player.invuln = Math.max(curRoom.lesson ? .9 : .35, player.invuln);
         trackPlayer();
         CyberAudio.dash();
         updateGuidance();
@@ -2679,7 +2905,7 @@
         if (p.kind==="iceEgg") return r.stage.powered?"冻蛋 · 6 金币":"踩冰救蛋";
         if (p.kind==="spotlight") return "追光 · 3 金币";
         if (p.kind==="mirrorBox") return (p.ready?"镜匣 · ":"穿镜 · ")+p.prize;
-        if (p.kind==="vault") return r.stage.rings.every(o=>o.used)?"金库免单":"穿双环免单";
+        if (p.kind==="vault") return r.stage.rings.every(o=>o.used)?"金库免单":"全亮免单";
       }
       if (p.kind === "locker" && !p.opened) return "寄存柜 · 1 钥匙";
       if (p.kind === "meal" && !p.used) return r.stage.powered ? "开帘取餐" : "热汤";
@@ -3068,7 +3294,17 @@ ${wp.skillName} · ${wp.skillDesc}`;
   btnHubClose.addEventListener("click", closeHub);
   tabUpg.addEventListener("click", () => openHub("upg"));
   tabArch.addEventListener("click", () => openHub("arch"));
-  $("btn-rc-retry").onclick = () => Story.practice && curRoom?.dockTrial ? startDockTrial() : beginRun(Story.practice);
+  $("btn-rc-retry").onclick = () => {
+    if (Story.practice && curRoom?.dockTrial) return startDockTrial();
+    if (Story.practice && curRoom?.lesson) {
+      const n=floor.floorNum, step=curRoom.routeStep, weapon=player.weaponIdx;
+      beginRun(true,null);
+      selectWeapon(weapon);
+      startLessonTrial(n,step);
+      return;
+    }
+    beginRun(Story.practice);
+  };
   $("tab-sins").onclick = () => openHub("sins");
   $("btn-rc-hub").addEventListener("click", () => openHub(elRunCard.dataset.result === "win" ? "sins" : "upg"));
 
@@ -3137,7 +3373,21 @@ ${wp.skillName} · ${wp.skillDesc}`;
       enterRoom(target.key, side);
     });
   }
+  function startLessonTrial(n,step=1) {
+    startFloor(n,false,{firstPass:true,guidedStart:true,echo:n>1});
+    const rooms=[...floor.rooms.values()];
+    const room=rooms.find(r=>r.routeStep===step);
+    const prev=step===1 ? floor.rooms.get(floor.startKey) : rooms.find(r=>r.routeStep===step-1);
+    enterRoom(room.key,Object.keys(prev.doors).find(side=>prev.doors[side]===room.key));
+  }
+
   const roomPicker=$("btn-f-room");
+  const lessonGroup=document.createElement("optgroup");
+  lessonGroup.label="首通路线 · 从第一战开始";
+  for (let n=1;n<=6;n++) {
+    lessonGroup.appendChild(new Option("F"+n+" "+CyberDungeon.getBiome(n).sin.split(" ")[0]+" · 首通路线",n+"/lesson"));
+  }
+  roomPicker.appendChild(lessonGroup);
   for (let n=1;n<=6;n++) {
     const group=document.createElement("optgroup");
     group.label="F"+n+" · "+CyberDungeon.getBiome(n).name.split(" · ")[0];
@@ -3150,6 +3400,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     roomPicker.value="";
     roomPicker.blur();
     practiceAction(()=>{
+      if (name==="lesson") return startLessonTrial(Number(n));
       startFloor(Number(n),false,{showcase:name});
       const target=[...floor.rooms.values()].find(r=>r.stage?.name===name);
       enterRoom(target.key,target.stage.shaft?"U":target.doors.L?"R":target.doors.R?"L":"U");
@@ -3319,6 +3570,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
     return counts[player.weaponIdx] === best ? player.weaponIdx : counts.indexOf(best);
   }
 
+  // Keep the tell and the emitted spread aligned for all six weapon families.
+  const copySpread={katana:[-.22,0,.22],shotgun:[-.66,-.44,-.22,0,.22,.44,.66],guitar:[-.65,.65]};
   function castCopy(e, angle) {
     const weapon = WEAPONS[e.copy];
     const emit = (offset, speed, r, extra = {}) => {
@@ -3331,14 +3584,14 @@ ${wp.skillName} · ${wp.skillDesc}`;
         break;
       case "railgun": emit(0, 295, 6); break;
       case "katana":
-        for (const off of [-0.22, 0, 0.22]) emit(off, 185, 5);
+        for (const off of copySpread.katana) emit(off, 185, 5);
         e.vx = Math.sign(player.x - e.x || 1) * 140;
         break;
       case "shotgun":
-        for (let i = -3; i <= 3; i++) emit(i * 0.22, 142, 3);
+        for (const off of copySpread.shotgun) emit(off, 142, 3);
         break;
       case "guitar":
-        for (const off of [-0.65, 0.65]) emit(off, 145, 4, { rebound: true });
+        for (const off of copySpread.guitar) emit(off, 145, 4, { rebound: true });
         break;
       case "blackhole": emit(0, 78, 8, { homingPlayer: true, gravity: true }); break;
     }
@@ -3513,6 +3766,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
     const biome = floor.biome;
     stepMarks(dt);
+    if (curRoom.lesson && !curRoom.cleared && curRoom.stage?.sector) stepLesson(dt);
     for (const e of curRoom.enemies) if (e.pressure) e.pressure *= Math.exp(-dt);
     const wp = WEAPONS[player.weaponIdx], st = getStats(player, wp);
     const inFever = combo >= 10;
@@ -3521,7 +3775,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       particles.push({ x: player.x + (Math.random() - 0.5) * 18, y: player.y - 6 - Math.random() * 34, vx: (Math.random() - 0.5) * 20, vy: -35 - Math.random() * 25, life: 0.25, maxLife: 0.25, size: 2, col: Math.random() < 0.5 ? "#ff1e97" : "#35e6ff" });
     }
     if (player.feastTime > 0) player.feastTime = Math.max(0, player.feastTime - dt);
-    const cache = floor.floorNum === 2 && curRoom.routeStep === 1 && curRoom.props.find(p => p.kind === "supply" && !p.used);
+    const cache = floor.floorNum === 2 && curRoom.props.find(p => p.kind === "supply" && !p.used);
     if (cache && !curRoom.cleared && (cache.remaining -= dt) <= 0) {
       const thief = curRoom.enemies.find(e => e.hp > 0);
       if (thief) {
@@ -3802,7 +4056,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         player.jumpsLeft = player.maxJumps;
         burstParticles(ring.x, ring.y, "#ffe36e", 12, 72);
         const unlocked=feature?.kind==="vault" && curRoom.stage.rings.every(r=>r.used);
-        addFloatText(ring.x, ring.y-24, unlocked?"双环已亮 · 金库免单":"空中跳跃恢复", "#ffe36e");
+        addFloatText(ring.x, ring.y-24, unlocked?"回跳恢复 · 金库免单":"空中跳跃恢复", "#ffe36e");
         CyberAudio.pickup();
       }
       if (feature?.kind==="spotlight") {
@@ -4082,6 +4336,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
         e.cd = Math.max(e.cd, e.elite || e.type === "sniper" ? .9 : .5);
         if (e.elite) e.aim = null;
         if (e.type === "sniper") e.aimWarn = 0;
+        if (e.type === "envy_shade" && e.copyAngle!=null) {
+          e.copyAngle=null; e.copyCd=1.2;
+        }
         if (e.type === "mage") e.tpCd = Math.max(e.tpCd, .5);
       }
       const dx = player.x - e.x, dy = (player.y - 24) - e.y, dist = Math.max(1, Math.hypot(dx, dy));
@@ -4130,7 +4387,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (dist < 24) { e.hp = 0; damagePlayer(1, "自爆球引爆"); }
       } else if (e.type === "sniper") {
         e.cd -= dt * spdMul; e.aimWarn = (e.cd <= 0.85 && e.cd > 0) ? 1 : 0;
-        if (e.aimWarn) e.aimA = Math.atan2(dy, dx);
+        // Match the muzzle offset and stop tracking when the warning turns solid.
+        if (e.aimWarn && (!curRoom.lesson || e.cd > .55))
+          e.aimA = Math.atan2(curRoom.lesson ? dy+4 : dy, dx);
         if (e.cd <= 0) {
           e.cd = 2.4;
           const sCol = e.sinId === "envy" ? "#25ff99" : e.sinId === "cryo" ? "#6ceeff" : e.sinId === "astral" ? "#ffe36e" : "#ff1e56";
@@ -4185,6 +4444,20 @@ ${wp.skillName} · ${wp.skillDesc}`;
           }
         }
       } else if (e.type === "envy_shade") {
+        if (curRoom.lesson==="twist" && floor.floorNum===5 && !outsideView(e)) {
+          e.copyCd=(e.copyCd ?? 1.5)-dt*spdMul;
+          if (e.copyCd<=.95 && e.copyAngle==null) {
+            e.copy=favoriteWeapon();
+            e.copyAngle=Math.atan2(dy,dx);
+          }
+          if (e.copyAngle!=null) {
+            if (e.copyCd<=0) {
+              castCopy(e,e.copyAngle);
+              e.copyAngle=null; e.copyCd=3.8; e.cd=1.45;
+            }
+            continue;
+          }
+        }
         // F5 Envy Mirror Shade: swift shadow-dash toward PRIDE + emerald katana crescent wave!
         e.facing = dx >= 0 ? 1 : -1;
         e.dashCd = (e.dashCd || 1.4) - dt * spdMul;
@@ -4416,6 +4689,10 @@ ${wp.skillName} · ${wp.skillDesc}`;
           spawnLootDrop(W * 0.5, FLOOR_Y - 18, "egg");
           showToast("🏆 精英试炼通关！", "双倍纪念品 + 金币 + 宠蛋已掉落！");
         } else if (curRoom.type === "combat") {
+          if (curRoom.lesson) {
+            enemyBullets.length = cryoPillars.length = 0;
+            curRoom.heat = null;
+          }
           combatClears++;
           trainCompanion();
           spawnLootDrop(W * 0.5 - 18, FLOOR_Y - 12, "coin");
@@ -4477,8 +4754,13 @@ ${wp.skillName} · ${wp.skillDesc}`;
       }
       if (hitBr || b.x < WALL_L || b.x > WALL_R || b.y < 10 || b.y > groundAt(b.x)) { enemyBullets.splice(i, 1); continue; }
       if (parryWindow>0 && parryShot(b)) { enemyBullets.splice(i,1); continue; }
-      if (cryoPillars.some(cp => cp.cover > 0 && b.y >= FLOOR_Y - 84 && Math.abs(b.x - cp.x) <= 12) ||
-          interceptShot(b)) { enemyBullets.splice(i, 1); continue; }
+      const cover=cryoPillars.find(cp => cp.cover>0 && b.y>=FLOOR_Y-84 && Math.abs(b.x-cp.x)<=12);
+      if (cover && curRoom.lesson && !cover.blocked) {
+        cover.blocked=true;
+        addFloatText(cover.x,FLOOR_Y-112,"挡住了","#99f5ff");
+        burstParticles(b.x,b.y,"#99f5ff",5,48);
+      }
+      if (cover || interceptShot(b)) { enemyBullets.splice(i, 1); continue; }
       if (Math.hypot(player.x - b.x, (player.y - 24) - b.y) < b.r + 8) { enemyBullets.splice(i, 1); shotHit ||= b.source || "敌方弹幕"; }
     }
     parryWindow = Math.max(0,parryWindow-dt);
@@ -4510,7 +4792,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       } else if (cp.warn > 0) cp.warn -= dt;
       else {
         cp.active -= dt;
-        if (Math.abs(player.x - cp.x) < 12) damagePlayer(1, "怠惰 · 冰柱");
+        if (!cp.demo && Math.abs(player.x - cp.x) < 12) damagePlayer(1, "怠惰 · 冰柱");
         if (cp.active <= 0) cp.cover = 2.4;
       }
     }
@@ -4848,7 +5130,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const bRow = getBiomeRow(b);
     const club = isClubRoom();
     const street = usesRoomArt();
-    const interior = street && (curRoom.stage.banks || curRoom.stage.sector);
+    const interior = street && (curRoom.lesson === "intro" || curRoom.stage.banks || curRoom.stage.sector);
     ctx.fillStyle = b.skyBg; ctx.fillRect(0, 0, W, H);
 
     // Indoor walls share the terrain canvas and its world transform.
@@ -5270,10 +5552,14 @@ ${wp.skillName} · ${wp.skillDesc}`;
     if (e.copyAngle != null) {
       ctx.save();
       ctx.strokeStyle = "#86ffba"; ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.moveTo(e.x, e.y);
-      ctx.lineTo(e.x + Math.cos(e.copyAngle) * 470, e.y + Math.sin(e.copyAngle) * 470);
+      ctx.beginPath();
+      for (const offset of copySpread[WEAPONS[e.copy].id] || [0]) {
+        const a=e.copyAngle+offset;
+        ctx.moveTo(e.x,e.y);
+        ctx.lineTo(e.x+Math.cos(a)*W,e.y+Math.sin(a)*W);
+      }
       ctx.stroke(); ctx.restore();
-      drawPillLabel("复制 · " + WEAPONS[e.copy].name, e.x, e.y + 43, "#86ffba");
+      drawPillLabel("复制 · " + WEAPONS[e.copy].name, e.x, e.y>FLOOR_Y-55 ? e.y-42 : e.y+43, "#86ffba");
     }
     if (e.mirror) drawPillLabel("镜像", e.x, e.y - 34, "#86ffba");
     if (e.arena && e.arena.active > 0) {
@@ -5531,6 +5817,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
       ctx.fillStyle = "#05020a"; ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
 
+    if (curRoom.heat) drawWarnings({arena:curRoom.heat,bossKind:"boss_mech"});
+    if (curRoom.lesson && curRoom.stage?.sector==="lust") drawLessonReflections();
     // All 9 Enemies (including Lust Siren, Envy Shade, Lust Clone) + 6 Distinct Seven-Sin Bosses!
     for (const e of curRoom.enemies) {
       drawWarnings(e);
@@ -5539,15 +5827,16 @@ ${wp.skillName} · ${wp.skillDesc}`;
         const a = e.type === "sniper" ? e.aimA : e.laserAngle;
         ctx.strokeStyle = e.sinId === "envy" ? "rgba(37, 255, 153, 0.82)" : e.sinId === "cryo" ? "rgba(108, 238, 255, 0.82)" : "rgba(255, 30, 86, 0.78)";
         ctx.save();
-        const locked = e.type === "boss" && e.cd <= 0.36;
+        const locked = e.type === "boss" ? e.cd <= 0.36 : curRoom.lesson && e.cd <= .55;
         ctx.lineWidth = locked ? 2 : 1;
-        const x = e.type === "boss" ? e.laserX : ex, y = e.type === "boss" ? e.laserY : ey;
+        const x = e.type === "boss" ? e.laserX : ex, y = e.type === "boss" ? e.laserY : curRoom.lesson ? ey-4 : ey;
         if (locked) {
           ctx.fillStyle = "#fff3af";
           ctx.fillRect(x - 2, y - 2, 4, 4);
           ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.stroke();
         } else ctx.setLineDash([5, 4]);
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 420, y + Math.sin(a) * 420); ctx.stroke();
+        const length = curRoom.lesson ? W*2 : 420;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * length, y + Math.sin(a) * length); ctx.stroke();
         ctx.restore();
       }
       if (e.type === "boss" || e.type === "lust_clone") {
@@ -5569,7 +5858,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         : ["drone", "kamikaze", "mage"].includes(e.type) ? Math.round(Math.sin(time * 5 + e.uid) * 2) : 0;
       ctx.save();
       if (prefs.flash && e.flash > 0) ctx.filter = "brightness(" + (1 + 1.8 * prefs.flash / 100 * e.flash / 0.11) + ")";
-      else if (e.stun > 0) ctx.filter = "sepia(1) hue-rotate(15deg) brightness(1.4)";
+      else if (e.stun > 0 && !(isSuccubus && curRoom.lesson)) ctx.filter = "sepia(1) hue-rotate(15deg) brightness(1.4)";
       else if (e.chill > 0) ctx.filter = "hue-rotate(140deg) saturate(1.8)";
       else if (e.type === "lust_siren") ctx.filter = "drop-shadow(0 0 4px #ff4da6)";
       else if (curRoom.stage?.sector) {

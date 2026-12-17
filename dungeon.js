@@ -392,7 +392,7 @@ window.CyberDungeon = (() => {
       const top = {x, y:balcony.y};
       r.props.push({kind:"mirror", ...bottom, to:top}, {kind:"mirror", ...top, to:bottom});
     }
-    if ((biome.id === "neon_bar" && !r.stage.stairs && !r.stage.banks) || biome.id === "astral") {
+    if ((biome.id === "neon_bar" && r.lesson !== "intro" && !r.stage.stairs && !r.stage.banks) || biome.id === "astral") {
       // The archway underneath the first balcony has breakable cover and a loot cache.
       const ledge = r.platforms.find(p => p.y === ground-RISE && p.w >= 94 &&
         Math.abs(p.x+p.w/2-center) > 98 && (!r.shortcut || p.x > center));
@@ -404,10 +404,33 @@ window.CyberDungeon = (() => {
       }
     }
     if (r.shortcut) r.props.push({kind:"shortcut", x:104, y:streetY(r.stage,104), hp:999});
-    if (biome.id === "reactor" && r.routeStep === 1)
+    if (biome.id === "reactor" && (r.lesson ? r.lesson==="twist" : r.routeStep===1))
       r.props.push({kind:"supply", x:center-84, y:ground, remaining:7, hp:999});
     if (encounters[name] && districts[BIOMES.indexOf(biome)].includes(design))
       addLandmark(r,biome.id);
+    if (r.lesson && r.stage.sector) {
+      // Give the first demonstration a safe landing, including a missed ring.
+      if (r.lesson==="intro") {
+        r.hazards.length=r.lasers.length=r.barricades.length=0;
+        if (r.stage.rings) r.stage.rings.length=1;
+      }
+      if (r.lesson==="practice") {
+        r.lasers.length=0;
+        if (biome.id==="astral") r.hazards.length=r.barricades.length=0;
+      }
+      if (biome.id==="lust" && r.lesson==="twist") {
+        const light=r.props.find(p=>p.kind==="spotlight");
+        const other=r.platforms.find(p=>p.y===light.y && p.x<center && p.w>=90);
+        light.stops=[light.x,other.x+other.w/2];
+      }
+      if (biome.id==="envy") {
+        // A grounded portal must be flush with the stairs on either side.
+        for (const p of r.props.filter(p=>p.kind==="mirror")) {
+          if (p.y===ground) p.y=streetY(r.stage,p.x);
+          if (p.to.y===ground) p.to.y=streetY(r.stage,p.to.x);
+        }
+      }
+    }
     if (r.doors.U) r.stage.north = north;
   }
 
@@ -419,8 +442,27 @@ window.CyberDungeon = (() => {
 
   function keyOf(gx, gy) { return `${gx},${gy}`; }
 
-  function generateFloor(floorNum, souvenirPool, { classic = false, guidedStart = false, event = null, echo = false, showcase = false } = {}) {
-    const branching = floorNum <= 2 && !classic;
+  // Keep the teaching path independent from the shuffled district pool.
+  // A named district layout preserves its landmark and entry direction.
+  const firstRoutes = [
+    null,
+    {path:"RRRRR", spurs:"UDU", rooms:["雨夜小巷","后厨传菜口","末班货站","屋顶夜市"]},
+    {path:"RRRUR", spurs:"U",   rooms:["断电熔桥","回火风道","高炉检修井","炉渣输送线"]},
+    {path:"RRDRR", spurs:"UUD", rooms:["冰裂湖","冷凝回廊","深冻竖井","碎冰列车"]},
+    {path:"RRRUR", spurs:"UDD", rooms:["幕间飞廊","换景舞台","吊景塔","追光长廊"]},
+    {path:"RDRRR", spurs:"UDU", rooms:["折光画廊","错位镜厅","镜中楼梯","双向回廊"]},
+    {path:"RRURR", spurs:"DDU", rooms:["悬金长阶","金库吊桥","逆重力井","黄金天秤"]},
+  ];
+  const syllabus = ["intro","practice","master","twist"];
+  function matchesLesson(n,r) {
+    return r.lesson == null || (r.type==="combat" && r.routeStep>=1 && r.routeStep<=4 &&
+      syllabus[r.routeStep-1]===r.lesson && firstRoutes[n].rooms[r.routeStep-1]===r.stage?.name &&
+      (n===1 || r.stage.sector===getBiome(n).id));
+  }
+
+  function generateFloor(floorNum, souvenirPool, { classic = false, guidedStart = false, firstPass = false, event = null, echo = false, showcase = false } = {}) {
+    const lesson = guidedStart && firstPass && !classic && !showcase && !event ? firstRoutes[floorNum] : null;
+    const branching = (floorNum <= 2 || !!lesson) && !classic;
     const biome = getBiome(floorNum);
     const targetRooms = Math.min(13, 11 + Math.floor(floorNum / 2));
     const rooms = new Map();
@@ -491,13 +533,15 @@ window.CyberDungeon = (() => {
       const guided = guidedStart && floorNum === 1 && !showcase;
       const axes = showcase ? [dirs[floorNum === 2 ? 2 : 0]]
         : [guided ? dirs[0] : pick(dirs.slice(0, 2)), pick(dirs.slice(2))];
-      const fights = pick([2, 3]);
+      const direction = side => dirs.find(d=>d.a===side);
+      const fights = lesson ? syllabus.length : pick([2, 3]);
       for (let n = 1; n <= fights; n++) {
-        const room = attach(route.at(-1), guided && n === 1 ? dirs[0] : pick(axes), "combat", "");
+        const room = attach(route.at(-1), lesson ? direction(lesson.path[n-1]) : guided && n===1 ? dirs[0] : pick(axes), "combat", "");
         room.routeStep = n;
+        if (lesson) room.lesson = syllabus[n-1];
         route.push(room);
       }
-      bossRoom = attach(route.at(-1), pick(axes), "boss", "⚠ BOSS // " + biome.bossName);
+      bossRoom = attach(route.at(-1), lesson ? direction(lesson.path[fights]) : pick(axes), "boss", "⚠ BOSS // " + biome.bossName);
       if (fights === 3) route[2].shortcut = { cost: 1, skipped: route[3].key };
 
       const labels = {
@@ -505,12 +549,29 @@ window.CyberDungeon = (() => {
         shrine: "双神祭坛", arcade: "扭蛋俱乐部", piano: "霓虹音游房",
       };
       const events = ["challenge", "workshop", "shrine", "arcade", "piano"];
-      const branches = ["shop", "treasure", events.includes(event) ? event : pick(events.slice(0, 2))];
-      while (branches.length < 5) branches.push(pick(events.filter(type => !branches.includes(type))));
+      const branches = lesson ? [] : ["shop", "treasure", events.includes(event) ? event : pick(events.slice(0, 2))];
+      if (lesson) {
+        const stops = ["treasure","shop",floorNum===1 ? "workshop" : "shrine"];
+        const optional = ["piano","arcade","challenge"];
+        [...lesson.spurs].forEach((side,i)=>{
+          const d=direction(side), type=stops[i];
+          const branch=attach(route[i+1],d,type,labels[type]);
+          if (floorNum>=3) attach(branch,d,optional[i],labels[optional[i]]);
+        });
+        if (floorNum===2) {
+          // Keep the optional freight loop entirely west of the free route.
+          const shop=attach(start,dirs[1],"shop",labels.shop);
+          const lift=attach(start,dirs[3],"freight","回程货梯");
+          const bench=attach(shop,dirs[3],"workshop",labels.workshop);
+          lift.doors.L=bench.key;
+          bench.doors.R=lift.key;
+        }
+      }
+      while (!lesson && branches.length < 5) branches.push(pick(events.filter(type => !branches.includes(type))));
       // Put the first two stops on different junctions. Tight bends may need a branch off a branch.
       const slots = bases => bases.flatMap(base => dirs.filter(d => free(base, d)).map(d => ({base, d})));
       const used = new Set();
-      if (floorNum === 2) {
+      if (!lesson && floorNum === 2) {
         // A square with a single connection to the free route. The two unused
         // directions opposite the outgoing axes at start are always available.
         const squares = [];
@@ -672,6 +733,12 @@ window.CyberDungeon = (() => {
         order.splice(floorNum===2 && name===tall ? 1 : 0,0,featured);
       }
     }
+    if (lesson) {
+      const layouts=lesson.rooms.map(name=>name==="雨夜小巷"
+        ? [name,"..##...##..","....###....","....###...."]
+        : districts[floorNum-1].find(d=>d[0]===name));
+      order.splice(0,layouts.length,...layouts);
+    }
     let combatIdx = 0;
     let secretPlaced = branching;
 
@@ -816,5 +883,5 @@ window.CyberDungeon = (() => {
   }
 
   const stageNames = n => districts[n-1].map(d=>d[0]);
-  return { BIOMES, stageNames, getBiome, generateFloor, generateTutorialFloor, atNorthDoor, streetY };
+  return { BIOMES, stageNames, matchesLesson, getBiome, generateFloor, generateTutorialFloor, atNorthDoor, streetY };
 })();
