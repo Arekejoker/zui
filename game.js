@@ -294,6 +294,7 @@
     for (const k in keys) keys[k] = false;
     mouse.down = false;
     pressedTarget = null;
+    clearCombatInput();
     touchState.moveX = 0; touchState.drop = false; touchState.fire = false;
     joyPid = null;
     joyKnob.style.transform = "";
@@ -302,7 +303,7 @@
 
   // ── 3-Choice Roguelite Draft Modal ────────────────────────────────────────
   const builds = [
-    { item: "phantom", weapon: 2, name: "机动近战", hint: "挥斩时短暂免疫碰撞，斩掉弹幕可再蓄一刀。" },
+    { item: "phantom", weapon: 2, name: "机动近战", hint: "来弹近身时挥刀弹反。冲刺或斩弹会强化下一刀。" },
     { item: "prism", weapon: 4, name: "弹射连锁 · 新手推荐", hint: "朝敌人开火，音符碰墙会反弹，还能击中附近的敌人。" },
     { item: "egg_pack", weapon: 0, name: "宠物协同", hint: "点左上角的蛋孵化伙伴，可打到平台后的敌人。留到清房孵化更强。" },
   ];
@@ -697,6 +698,7 @@
     $("rc-kills").textContent = String(kills);
     $("rc-floor").textContent = `F${floor ? floor.floorNum : 1}`;
     $("rc-crys").textContent = `+${runCrystals}💎`;
+    $("btn-rc-retry").textContent = Story.practice && curRoom?.dockTrial ? "重试货站" : "再来一局";
     elRunCard.dataset.result = isVictory ? "win" : "loss";
     elRunCard.classList.add("show");
     updateGuidance();
@@ -760,6 +762,7 @@
   }
   function selectWeapon(idx) {
     if (!player) return;
+    pendingShot = parryWindow = 0;
     player.poseTime = player.muzzleFlash = 0;
     player.weaponIdx = (idx + WEAPONS.length) % WEAPONS.length;
     buildWeaponBar();
@@ -1128,8 +1131,18 @@
     combatFX.reset();
     backDoor = { L:"R", R:"L", U:"D", D:"U" }[fromDir] || null;
     routeIdle = 0;
+    clearCombatInput();
     curRoom = target; curRoom.visited = true; roomFade = 0.24; hitstop = 0;
     solidDecks = target.platforms.filter(p=>p.solid);
+    // Old floor-entry snapshots contain the roof coordinates, but no circuit.
+    const dock = target.stage?.dock;
+    if (dock && !dock.circuit) {
+      dock.circuit = {
+        padX:dock.x+61, padY:dock.y,
+        nodes:[{x:418,y:dock.y-17}, {x:572,y:FLOOR_Y-17}, {x:765,y:dock.y-17}],
+        fired:0, delay:null,
+      };
+    }
     aimBlocked = false;
     $("hud").classList.toggle("training", curRoom.type === "tutorial");
     defeat = null;
@@ -1151,7 +1164,7 @@
       player.y = FLOOR_Y;
     }
     // On a phone, leave the thumb pad clear on the first approach from the bar.
-    if (touchState.enabled && isFirstFight() && !target.spawned && fromDir === "R") {
+    if (touchState.enabled && (isFirstFight() || target.dockTrial) && !target.spawned && fromDir === "R") {
       const x = Math.round(view.w*.24);
       if (!target.barricades.some(b => x > b.x-12 && x < b.x+b.w+12)) {
         player.x = x;
@@ -1299,7 +1312,7 @@
       const kind = roster[(i + room.dist) % roster.length];
       let side = i % 2 === 0 ? WALL_L + 58 + Math.random() * 84 : WALL_R - 58 - Math.random() * 84;
       if (room.stage && Math.abs(side-player.x) < 146) side += side < W/2 ? 135 : -135;
-      if (room.stage && isFirstFight() && touchState.enabled && player.x < W/3)
+      if (room.stage && (isFirstFight() || room.dockTrial) && touchState.enabled && player.x < W/3)
         side = Math.max(side,player.x+146);
       const p = perches.length ? perches[(room.stage ? perchIndex : i) % perches.length] : room.platforms[i % room.platforms.length];
       if (kind === "turret" || kind === "sniper" || kind === "mage") perchIndex++;
@@ -1343,6 +1356,13 @@
         }
         e.cd+=i*.14;
       });
+    }
+    if (stage?.dock) {
+      // Two firing lanes. Keep the west approach open and the roof switch visible.
+      const guard = room.enemies.find(e => e.type === "turret");
+      if (guard) { guard.x=376; guard.y=stage.dock.y-16; }
+      const runner = room.enemies.find(e => e.type === "hopper");
+      if (runner && Math.abs(player.x-565)>145) { runner.x=565; runner.y=FLOOR_Y-14; }
     }
     // Crossfire above the kitchen belt. The well has a guard on each lip.
     if (stage?.kitchen || stage?.court) {
@@ -1508,6 +1528,23 @@
     spawnBulletHelper(x, y, Math.atan2(target.y - y, target.x - x), 245, damage, color, { homing: 1, petShot, r: 3 });
   }
 
+  // One precise return per swing. The rest of the nearby volley is still cut.
+  function parryShot(b) {
+    const dx=b.x-player.x, dy=b.y-(player.y-24);
+    const speed=Math.hypot(b.vx,b.vy);
+    if (!(parryWindow > 0 && speed > 0 && dx*dx+dy*dy <= 32*32 && dx*b.vx+dy*b.vy < 0)) return false;
+    parryWindow = 0;
+    const angle=Math.atan2(-b.vy,-b.vx);
+    spawnBulletHelper(b.x,b.y,angle,Math.max(350,speed*1.65),18,"#8afff2",
+      {r:4,life:1.35,reflected:true});
+    player.bladeCharge=1.2;
+    combatFX.hit(b.x,b.y,"#8afff2",true,Math.sign(-b.vx));
+    CyberAudio.counter();
+    addFloatText(player.x,player.y-55,"弹反","#8afff2");
+    hitstop=Math.max(hitstop,.038);
+    return true;
+  }
+
   function fireActiveWeapon() {
     player.poseTime = .4;
     if (floor.floorNum && !curRoom.cleared) player.usage[player.weaponIdx]++;
@@ -1530,9 +1567,19 @@
         shake = Math.max(shake, 3.0); CyberAudio.slash();
         // A target sliced at close range cannot also take every wave in this swing.
         if (baseA === a0) {
+          parryWindow = .085;
+          let cut = false;
           for (let i = enemyBullets.length - 1; i >= 0; i--) {
-            if (Math.hypot(enemyBullets[i].x - gx, enemyBullets[i].y - gy) <= 50) { burstParticles(enemyBullets[i].x, enemyBullets[i].y, "#7dffb3", 6, 95); enemyBullets.splice(i, 1); player.bladeCharge = 1.2; addFloatText(gx, gy - 16, "PARRY!", "#7dffb3"); }
+            const shot=enemyBullets[i];
+            if (Math.hypot(shot.x-gx,shot.y-gy)>50) continue;
+            if (!parryShot(shot)) {
+              burstParticles(shot.x,shot.y,"#7dffb3",6,95);
+              cut = true;
+            }
+            enemyBullets.splice(i,1);
+            player.bladeCharge=1.2;
           }
+          if (cut && parryWindow>0) addFloatText(gx,gy-24,"斩弹","#7dffb3");
           for (const e of curRoom.enemies) if (Math.hypot(e.x - gx, e.y - gy) <= (charged ? 62 : 46) + e.r) {
             sliced.push(e.uid);
             hitEnemy(e, st.baseDmg * (charged ? 1.45 : 1), wp.col, player.souvenirs.nova || 0, player.souvenirs.cryo || 0, player.souvenirs.chain_lightning || 0, true);
@@ -1651,6 +1698,17 @@
   function touchTarget() {
     let best, nearest=Infinity, fallback, nearestAny=Infinity;
     const x=player.x, y=player.y-24;
+    // Pushing against the striped panel is an explicit choice to open the tunnel.
+    if (curRoom.stage?.dock && touchState.moveX) {
+      const panel=curRoom.barricades.find(b=>b.panel && y>=b.y && y<=b.y+b.h);
+      if (panel) {
+        const dx=panel.x+panel.w/2-x;
+        if (Math.abs(dx)<=panel.w/2+32 && Math.sign(dx)===touchState.moveX) {
+          aimBlocked=false;
+          return {x:x+dx,y};
+        }
+      }
+    }
     for (const e of curRoom.enemies) {
       const d=Math.hypot(e.x-x,e.y-y);
       if (d < nearestAny) { fallback=e; nearestAny=d; }
@@ -1661,6 +1719,33 @@
     }
     aimBlocked = !best && !!fallback;
     return best || fallback;
+  }
+
+  // A roof crossing arms the line once. Unlike a bomb, each pulse leaves
+  // the player, loot, and the alternate tunnel entrance untouched.
+  function stepDock(c,dt) {
+    if (curRoom.cleared || c.fired===c.nodes.length) return;
+    if (c.delay===null) {
+      if (!player.onGround || player.y!==c.padY || Math.abs(player.x-c.padX)>32) return;
+      c.delay=.16;
+      CyberAudio.counter();
+    }
+    c.delay-=dt;
+    if (c.delay>0) return;
+    const {x,y}=c.nodes[c.fired++];
+    c.delay+=.21;
+    const radius=102;
+    enemyBullets=enemyBullets.filter(b=>Math.hypot(b.x-x,b.y-y)>radius);
+    for (const e of curRoom.enemies) {
+      if (e.hp<=0 || Math.hypot(e.x-x,e.y-y)>radius+e.r) continue;
+      hitEnemy(e,58,"#ffb348",0,0,0,true,Math.sign(e.x-x));
+      e.stun=Math.max(e.stun||0,.52);
+    }
+    combatFX.burst(x,y,71,"#ff853b",3);
+    burstParticles(x,y,"#ffcd62",18,166);
+    particles.push({x,y,vx:0,vy:0,life:.23,maxLife:.23,ringRad:radius,col:"#ffb348"});
+    CyberAudio.explode(c.fired===c.nodes.length ? 3 : 2);
+    shake=Math.max(shake,4+c.fired);
   }
 
   function damageBarricade(br, dmg) {
@@ -1978,6 +2063,7 @@
   }
 
   const prompt = $("action-prompt"), promptText = $("action-text");
+  const touchFire = elTouchControls.querySelector('[data-act="fire"]');
   const touchAction = elTouchControls.querySelector('[data-act="interact"]');
   const goal = $("goal"), goalTitle = $("goal-title"), goalText = $("goal-text");
   let activeAction = null, pressedTarget = null;
@@ -2153,9 +2239,25 @@
       if (curRoom.type === "challenge")
         return showGoal(title + " · 第 " + curRoom.challenge.wave + "/2 波", "剩 " + curRoom.enemies.length + " 名敌人 · 清完两波开门");
       if (onAwning()) return showGoal(title, touch ? "招牌弹跳 · 点跳跃直上屋顶" : "招牌弹跳 · 按空格直上屋顶");
+      const circuit = curRoom.stage?.dock?.circuit;
+      if (circuit?.delay!=null && circuit.fired<circuit.nodes.length)
+        return showGoal(title,"连锁爆破 · 清除沿途弹幕");
+      if (circuit && circuit.delay===null && (!isFirstFight() || player.usage.some(Boolean)) &&
+          player.x < circuit.padX+130 && player.y>=circuit.padY-106 && !curRoom.reinforced &&
+          curRoom.enemies.some(e=>!outsideView(e))) {
+        const jump = touch ? "点跳跃" : "按空格";
+        const label = isFirstFight() ? "首战 · 清完两波开门" : title;
+        if (player.x<145 && player.onGround) return showGoal(label,"向右走，靠近条纹侧板后"+jump);
+        if (player.y===circuit.padY && player.onGround)
+          return showGoal(label,(player.x>circuit.padX ? "← 向左" : "向右 →")+" 踩黄板引爆");
+        if (player.x>circuit.padX && player.y>circuit.padY)
+          return showGoal(label,"货台下能挡弹 · 从右侧绕出");
+        return showGoal(label,curRoom.barricades.some(b=>b.panel)
+          ? "向右"+jump+"踩黄板，或打穿侧板" : "登上货台踩黄板，可引爆三段电路");
+      }
       if (isFirstFight()) {
         const melee = WEAPONS[player.weaponIdx].kind === "melee";
-        const attack = touch ? (melee ? "靠近后按住连射" : "按住连射，自动瞄准") :
+        const attack = touch ? (melee ? "靠近后按住挥刀" : "按住连射，自动瞄准") :
           (melee ? "靠近后按住左键" : "瞄准敌人，按住左键");
         const waveTitle = "首战 · " + (curRoom.reinforced ? "最后一波" : "第一波") + " · 剩 " + curRoom.enemies.length + " 名敌人";
         if (curRoom.enemies.length && curRoom.enemies.every(outsideView))
@@ -2164,13 +2266,15 @@
         if (!curRoom.reinforced) return showGoal(waveTitle, attack + " · 清完两波开门");
         return showGoal(waveTitle, player.skillCd <= 0 ?
           (touch ? "点「大招」消灭最后一波" : "按 R 放大招，消灭最后一波") :
-          (touch ? "点冲刺躲弹，按住连射" : "Shift 冲刺躲弹，按住左键攻击"));
+          (touch ? (melee ? "冲刺后挥刀 · 迎弹反击" : "点冲刺躲弹，按住连射") : "Shift 冲刺躲弹，按住左键攻击"));
       }
       if (curRoom.stage && !curRoom.stage.shaft && curRoom.enemies.length && curRoom.enemies.every(outsideView))
         return showGoal(title, "跟随红箭头找敌人，消灭后开门");
       if (touch && aimBlocked && solidDecks.length)
         return showGoal(title, curRoom.stage.dock ? "货台挡住了目标 · 跳上台面或绕到另一侧"
           : curRoom.stage.kitchen ? "餐台挡住了目标 · 从左边跳上窗口" : "目标在掩体后 · 换到另一层再攻击");
+      if (curRoom.dockTrial && WEAPONS[player.weaponIdx].kind==="melee")
+        return showGoal(title,touch ? "近身点挥刀弹反 · 冲刺强化下一刀" : "近身点左键弹反 · 冲刺强化下一刀");
       if (curRoom.stage?.dock && curRoom.barricades.some(b=>b.panel))
         return showGoal(title, "消灭敌人开门 · 跳上货台，或击碎黄黑侧板穿行");
       if (curRoom.stage?.court && curRoom.barricades.some(b=>b.cache))
@@ -2204,7 +2308,7 @@
       }
       if (curRoom.stage?.rings?.some(r => !r.used && Math.hypot(player.x-r.x, player.y-22-r.y)<105))
         return showGoal(title, "穿过金环恢复空中跳跃 · 消灭敌人开门");
-      const attack = touch ? "按住连射" : WEAPONS[player.weaponIdx].kind === "melee" ? "靠近后按住左键" : "瞄准后按住左键";
+      const attack = WEAPONS[player.weaponIdx].kind === "melee" ? (touch ? "靠近后按住挥刀" : "靠近后按住左键") : (touch ? "按住连射" : "瞄准后按住左键");
       if (curRoom.stage?.pad && !curRoom.stage.powered)
         return showGoal(title, "消灭敌人开门 · 可踩金色踏板" + switchHint());
       return showGoal(title, attack + "，消灭敌人开门");
@@ -2248,7 +2352,7 @@
     const destX = side === "L" ? WALL_L : side === "R" ? WALL_R : cx;
     const block = curRoom.barricades.find(b => player.onGround && player.y > b.y+4 && player.y-38 < b.y+b.h &&
       Math.abs(b.x+b.w/2-player.x)<80 && (destX-player.x)*(b.x+b.w/2-player.x)>0 && Math.abs(destX-player.x)>32);
-    if (block?.panel) return step((touch ? "面向侧板，按住连射" : "瞄准条纹侧板，按住左键"), "fire", block.x+block.w/2, block.y+24, "侧板");
+    if (block?.panel) return step((touch ? (WEAPONS[player.weaponIdx].kind==="melee" ? "贴近侧板按住挥刀" : "面向侧板，按住连射") : "瞄准条纹侧板，按住左键"), "fire", block.x+block.w/2, block.y+24, "侧板");
     if (block) return step(jump + "越过路障，或击碎它", "jump", block.x+block.w/2, block.y, "路障");
     if (side === "L" || side === "R") {
       const x = destX;
@@ -2305,6 +2409,8 @@
     const unavailable = !a;
     if (prompt.hidden !== unavailable) prompt.hidden = unavailable;
     if (!playing) return;
+    const blade = !tutState && WEAPONS[player.weaponIdx].kind === "melee";
+    setText(touchFire,blade ? "挥刀 · 按住连斩" : "按住连射 · 自动瞄准");
     if (touchAction.disabled !== unavailable) touchAction.disabled = unavailable;
     setText(touchAction, detour ? (a.side === backDoor ? "返回" : "支路") : a?.verb || "交互");
     if (!a) return;
@@ -2669,14 +2775,25 @@
     updateMousePos(e); CyberAudio.unlock();
     if (e.button === 2) tryDash();
     else if (e.button === 1) { e.preventDefault(); throwBomb(); }
-    else if (e.button === 0) mouse.down = true;
+    else if (e.button === 0) { mouse.down = true; pendingShot = .10; }
   });
   window.addEventListener("mouseup", (e) => { if (e.button === 0) mouse.down = false; });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("wheel", (e) => { if (!canPlay()) return; e.preventDefault(); selectWeapon(player.weaponIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
 
+  // Button edges survive a short tap between frames or the tail of a cooldown.
+  // Do not queue actions across pauses, changes of room, or a lost focus.
+  let pendingShot=0, pendingDash=0, parryWindow=0;
+  function clearCombatInput() {
+    pendingShot=pendingDash=parryWindow=0;
+  }
   function tryDash() {
-    if (!running || !player || player.dashCd > 0) return;
+    if (!canPlay() || !player) return;
+    if (player.dashCd>0) {
+      if (player.dashCd<=.10) pendingDash=.10;
+      return;
+    }
+    pendingDash=0;
     const mv = ((keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) - (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0)) || touchState.moveX;
     player.dashDir = mv !== 0 ? mv : player.facing;
     if (WEAPONS[player.weaponIdx].kind === "melee") player.bladeCharge = 1.2;
@@ -2738,7 +2855,7 @@
       if (keys["KeyS"] || keys["ArrowDown"]) player.dropTimer = 0.22; else player.jumpBuf = 0.14;
     }
     if (e.code === "KeyS" || e.code === "ArrowDown") player.dropTimer = 0.22;
-    if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyK") tryDash();
+    if (!e.repeat && (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyK")) tryDash();
     if (e.code.startsWith("Digit")) { const n = parseInt(e.code.slice(5), 10); if (n >= 1 && n <= WEAPONS.length) selectWeapon(n - 1); }
     if (e.code === "KeyQ") selectWeapon(player.weaponIdx + 1);
     if (e.code === "KeyR" || e.code === "KeyF") triggerWeaponSkill();
@@ -2825,7 +2942,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const primary = cp ? btnContinue : btnAdventure;
     // Keep one physical button per action, including its keyboard and confirmation behavior.
     $("menu-primary").replaceChildren(primary);
-    $("mode-list").replaceChildren(...[btnTraining, btnAdventure, $("btn-practice")].filter(btn => btn !== primary));
+    $("mode-list").replaceChildren(...[btnTraining, btnAdventure, $("btn-dock-trial"), $("btn-practice")].filter(btn => btn !== primary));
     btnAdventure.firstElementChild.textContent = cp ? "新冒险" : "开始冒险";
     btnAdventure.lastElementChild.textContent = "第一层 · 暴食街";
     const rules = activeRules(Story.save);
@@ -2888,7 +3005,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     $("btn-cancel").focus();
   }
 
-  function beginRun(practice) {
+  function beginRun(practice, initialFloor = 1) {
     setMode(practice);
     if (!practice && Story.save.checkpoint) {
       Story.save.checkpoint = null;
@@ -2897,7 +3014,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     CyberAudio.unlock();
     elOverlay.classList.add("hidden");
     running = true;
-    resetGame(1, !practice);
+    resetGame(initialFloor, !practice);
   }
 
   window.addEventListener("blur", autoPause);
@@ -2908,6 +3025,16 @@ ${wp.skillName} · ${wp.skillDesc}`;
   $("btn-menu").onclick = $("btn-rc-menu").onclick = mainMenu;
   btnContinue.onclick = () => leaveTitle(resumeFloor);
   $("btn-practice").onclick = () => leaveTitle(() => beginRun(true));
+  function startDockTrial() {
+    beginRun(true,null);
+    startFloor(1,false,{showcase:"末班货站"});
+    const station=floor.rooms.get(curRoom.doors.R);
+    station.dockTrial=true;
+    selectWeapon(2);
+    enterRoom(station.key,"R");
+    showToast(touchState.enabled ? "近身来弹 · 点挥刀弹反" : "近身来弹 · 点左键弹反","");
+  }
+  $("btn-dock-trial").onclick = () => leaveTitle(startDockTrial);
   $("btn-replace").onclick = () => {
     $("replace-modal").hidden = true;
     leaveTitle(() => beginRun(false));
@@ -2941,7 +3068,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
   btnHubClose.addEventListener("click", closeHub);
   tabUpg.addEventListener("click", () => openHub("upg"));
   tabArch.addEventListener("click", () => openHub("arch"));
-  $("btn-rc-retry").onclick = () => beginRun(Story.practice);
+  $("btn-rc-retry").onclick = () => Story.practice && curRoom?.dockTrial ? startDockTrial() : beginRun(Story.practice);
   $("tab-sins").onclick = () => openHub("sins");
   $("btn-rc-hub").addEventListener("click", () => openHub(elRunCard.dataset.result === "win" ? "sins" : "upg"));
 
@@ -3138,12 +3265,15 @@ ${wp.skillName} · ${wp.skillDesc}`;
       else if (act === "bomb") throwBomb();
       else if (act === "interact") tryInteract();
       else if (act === "weapon") selectWeapon(player.weaponIdx + 1);
-      else if (act === "fire") touchState.fire = true;
+      else if (act === "fire") { touchState.fire = true; pendingShot = .10; }
     });
-    const rel = () => {
+    const rel = (event) => {
       btn.classList.remove("pressed");
       if (act === "jump") keys["Space"] = false;
-      else if (act === "fire") touchState.fire = false;
+      else if (act === "fire") {
+        touchState.fire = false;
+        if (event.type === "pointercancel") pendingShot=0;
+      }
     };
     btn.addEventListener("pointerup", rel); btn.addEventListener("pointercancel", rel); btn.addEventListener("pointerleave", rel);
   });
@@ -3402,6 +3532,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
       }
     }
     player.dashCd = Math.max(0, player.dashCd - dt);
+    if (pendingDash>0 && !player.dashCd) tryDash();
+    pendingDash=Math.max(0,pendingDash-dt);
     player.skillCd = Math.max(0, player.skillCd - dt);
     player.overdriveTimer = Math.max(0, player.overdriveTimer - dt);
     player.invuln = Math.max(0, player.invuln - dt);
@@ -3663,6 +3795,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
     if (curRoom.stage) {
       trackPlayer(dt);
+      if (dock) stepDock(dock.circuit,dt);
       for (const ring of curRoom.stage.rings || []) {
         if (ring.used || player.onGround || Math.hypot(player.x-ring.x, player.y-22-ring.y) > 22) continue;
         ring.used = true;
@@ -3719,7 +3852,12 @@ ${wp.skillName} · ${wp.skillDesc}`;
       player.animState = "idle"; player.animTime += dt * 7;
     }
 
-    if ((mouse.down || touchState.fire) && player.fireCd <= 0) { player.fireCd = st.fireInterval * (inFever ? 0.72 : 1.0); fireActiveWeapon(); }
+    if ((mouse.down || touchState.fire || pendingShot>0) && player.fireCd <= 0) {
+      pendingShot=0;
+      player.fireCd = st.fireInterval * (inFever ? 0.72 : 1.0);
+      fireActiveWeapon();
+    }
+    pendingShot=Math.max(0,pendingShot-dt);
 
     if (player.bladeCharge > 0) player.bladeCharge = Math.max(0, player.bladeCharge - dt);
 
@@ -3903,7 +4041,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (Math.hypot(b.x - e.x, b.y - e.y) <= e.r + b.r) {
           b.hitIds.add(e.uid);
           const before = e.hp;
-          hitEnemy(e, b.dmg, b.col, b.nova || 0, b.cryo || 0, b.chain || 0, b.isRail || b.isNote || b.petShot, b.vx);
+          hitEnemy(e, b.dmg, b.col, b.nova || 0, b.cryo || 0, b.chain || 0, b.isRail || b.isNote || b.petShot || b.reflected, b.vx);
           if (b.petShot) player.petDamage = (player.petDamage || 0) + Math.max(0, before - Math.max(0, e.hp));
           burstParticles(b.x, b.y, b.col, 6, 85);
           if (b.pierce > 0) b.pierce--; else { consumed = true; break; }
@@ -4338,10 +4476,12 @@ ${wp.skillName} · ${wp.skillDesc}`;
         if (b.x >= br.x && b.x <= br.x + br.w && b.y >= br.y && b.y <= br.y + br.h) { damageBarricade(br, 6); hitBr = true; break; }
       }
       if (hitBr || b.x < WALL_L || b.x > WALL_R || b.y < 10 || b.y > groundAt(b.x)) { enemyBullets.splice(i, 1); continue; }
+      if (parryWindow>0 && parryShot(b)) { enemyBullets.splice(i,1); continue; }
       if (cryoPillars.some(cp => cp.cover > 0 && b.y >= FLOOR_Y - 84 && Math.abs(b.x - cp.x) <= 12) ||
           interceptShot(b)) { enemyBullets.splice(i, 1); continue; }
       if (Math.hypot(player.x - b.x, (player.y - 24) - b.y) < b.r + 8) { enemyBullets.splice(i, 1); shotHit ||= b.source || "敌方弹幕"; }
     }
+    parryWindow = Math.max(0,parryWindow-dt);
     if (shotHit) damagePlayer(1, shotHit);
 
     // Boss Signature Projectiles: F1 Bouncing Disco Bombs, F2 Ground Lava Shockwaves, F3 Cryo Laser Pillars
@@ -4618,7 +4758,10 @@ ${wp.skillName} · ${wp.skillDesc}`;
     ctx.save();
     if (curRoom.stage.canopy) drawMarket(curRoom.stage);
     const street=usesRoomArt();
-    if (street) StreetArt.terrain(ctx,curRoom,groundAt,drawFreightShaft);
+    if (street) StreetArt.terrain(ctx,curRoom,groundAt,drawFreightShaft,reduceMotion ? 0 : time,view.x);
+    const circuit=curRoom.stage.dock?.circuit;
+    if (circuit && !curRoom.cleared && circuit.delay===null)
+      drawPillLabel("踩下引爆 ↓",circuit.padX,circuit.padY-49,"#ffdb71");
 
     for (const p of street ? [] : curRoom.platforms) {
       const x = p.x, y = p.y + 10;
@@ -5495,7 +5638,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     for (const b of bullets) {
       const bx = Math.round(b.x), by = Math.round(b.y), sz = Math.max(4, Math.round(b.r * 2));
       if (b.isNote) { ctx.font = "bold 10px monospace"; ctx.textAlign = "center"; ctx.fillStyle = b.col; ctx.fillText(Math.floor(time * 12) % 2 ? "♪" : "♫", bx, by + 3); }
-      else if (b.isRail) { const a = Math.atan2(b.vy, b.vx); ctx.strokeStyle = b.col; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - Math.cos(a) * 16, by - Math.sin(a) * 16); ctx.stroke(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - Math.cos(a) * 14, by - Math.sin(a) * 14); ctx.stroke(); }
+      else if (b.isRail || b.reflected) { const a = Math.atan2(b.vy, b.vx); ctx.strokeStyle = b.col; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - Math.cos(a) * 16, by - Math.sin(a) * 16); ctx.stroke(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - Math.cos(a) * 14, by - Math.sin(a) * 14); ctx.stroke(); }
       else { ctx.fillStyle = b.col; ctx.globalAlpha = 0.34; ctx.fillRect(bx - sz, by - sz, sz * 2, sz * 2); ctx.globalAlpha = 1; ctx.fillRect(bx - sz / 2, by - sz / 2, sz, sz); ctx.fillStyle = "#fff"; ctx.fillRect(bx - 1, by - 1, 2, 2); }
     }
     for (const b of enemyBullets) {

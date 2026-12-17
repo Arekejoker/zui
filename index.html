@@ -470,6 +470,16 @@
       .launch small, #menu-note { font-size:10px; }
       .launch span::before { margin-right:.4em; }
     }
+    @container (max-width:620px) {
+      .title-main:has(#menu-modes:not([hidden])) { width:54%; padding-block:0; margin-left:5%; }
+      #mode-list { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+      #overlay #mode-list .launch {
+        min-height:43px; padding:3px 1px; flex-direction:column; justify-content:center;
+        font-size:13px; gap:1px; text-align:center;
+      }
+      #mode-list .launch small { font-size:10px; }
+      #mode-list button:focus-visible { outline-offset:1px; }
+    }
     @container (max-width:360px) {
       .title-main { padding-block:0; }
       #menu-modes { gap:2px; }
@@ -1068,7 +1078,7 @@
         <h1 class="title-logo" id="ov-title"><img src="./assets/zui.svg" width="400" height="300" alt="罪" /></h1>
         <div id="menu-home">
           <div id="menu-primary">
-            <button class="launch" id="btn-start"><span>操作练习</span><small>独立练习，不影响存档</small></button>
+            <button class="launch" id="btn-start"><span>操作练习</span><small>练习不存档</small></button>
             <button class="launch" id="btn-continue" hidden><span>继续冒险</span><small id="resume-floor"></small></button>
           </div>
           <div class="menu-links">
@@ -1085,6 +1095,7 @@
           <h2 id="mode-heading">选择模式</h2>
           <div id="mode-list">
             <button class="launch" id="btn-start-direct"><span>开始冒险</span><small>第一层 · 暴食街</small></button>
+            <button class="launch" id="btn-dock-trial"><span>末班货站</span><small>光刃试手 · 不存档</small></button>
             <button class="launch" id="btn-practice"><span>自由试玩</span><small>可跳层，不存档</small></button>
           </div>
           <button class="menu-link" id="menu-back">← 返回主页</button>
@@ -1109,13 +1120,13 @@
   </div>
   <script src="./audio.js?v=499586d48cec"></script>
   <script src="./story.js"></script>
-  <script src="./souvenirs.js?v=da7a0000ce52"></script>
+  <script src="./souvenirs.js?v=cfa68de1d348"></script>
   <script src="./dungeon.js?v=ba0a84873f0c"></script>
   <script src="./boss-art.js"></script>
   <script src="./title-scene.js"></script>
-  <script src="./street-art.js"></script>
+  <script src="./street-art.js?v=1d749d5b8158"></script>
   <script src="./hero-pose.js?v=a97ef522f411"></script>
   <script src="./combat-fx.js?v=6ec5a8045f61"></script>
-  <script src="./game.js?v=93c75ee4293c"></script>
+  <script src="./game.js?v=a18de0e6bcc3"></script>
 </body>
 </html>

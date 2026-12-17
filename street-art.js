@@ -407,14 +407,20 @@ window.StreetArt = (() => {
       cable(34,27,262,50);cable(294,28,274,32);
       sign(464,94,["...#..#..#...","..#..#..#....","...#..#..#...",".............","#############",".#.........#.","..#.......#..","...#######...",".....###....."],"#ff855c");
     } else if(room.stage.dock) {
-      // Faded railway band runs behind the piers. A shutter terminates at
-      // the solid cargo roof, leaving the reward recess below it clear.
-      for(const y of [133,142]){
-        box(22,y,W-44,y===133?7:2,"#88445770");
-        for(let i=0;i<W/6;i++)box(roll(W),y+roll(5),2+roll(6),3,"#29314e73");
+      // Expose the railway through the wall. Metal ribs stay in the foreground.
+      box(33,56,W-66,130,ink);
+      c.clearRect(42,65,W-84,112);
+      for(let x=42;x<W-40;x+=121){
+        box(x,62,7,116,dark); box(x+1,66,2,109,trim);
+        box(x,63,12,8,ink); box(x,167,12,10,ink);
+        for(let k=0;k<15;k++)box(x+6+k*2,66+k*2,4,4,dark);
+        box(x+12,65,106,2,"#99baff48");
+        box(x+12,175,107,2,"#4a4963");
+        box(x+2,76,2,3,"#687896");
       }
-      for(const x of [92,836]){
-        vent(x,100,74,120);pipe(x+90,0,242);
+      for (let x=42;x<W-44;x+=18) box(x,181,14,2,trim);
+      for(const x of [176,860]) {
+        pipe(x,0,238);pipe(x+13,24,208);
       }
       const {x,y,w}=room.stage.dock;
       niche(x+18,y-144,w-36,152);
@@ -426,10 +432,10 @@ window.StreetArt = (() => {
       }
       stamp(x+73,y-98,7,[".###..#####","#...#.....#","#...#....#.","#...#...#..","#...#..#...","#...#..#...",".###...#..."],"#77799562");
       vent(562,291,52,76);vent(788,244,50,58);
-      poster(118,281);poster(668,76,true);poster(958,199);
+      poster(118,281);poster(837,299,true);poster(958,199);
       cable(189,38,258,46);cable(189,38,258,58);cable(710,34,225,46);
       lamp(226,243);lamp(649,317);lamp(798,144);
-      sign(321,110,["...#######...","..#.......#..","..#.##.##.#..","###.......###","..#.#...#.#..","...#######...","...#.....#...","..#.......#.."],"#51d9e3");
+      sign(319,208,["...#######...","..#.......#..","..#.##.##.#..","###.......###","..#.#...#.#..","...#######...","...#.....#...","..#.......#.."],"#51d9e3");
     }
     // Water collects in broken patches below seams and metalwork.
     for(let i=0;i<W/26;i++){
@@ -457,6 +463,123 @@ window.StreetArt = (() => {
       box(x,0,22,y+10,"#030719");
       box(x+1,y,20,8,"#192439");box(x+2,y+6,18,2,"#34425b");
       if(!roll(3))box(x+roll(19),y+9,2,2+roll(8),shadow);
+    }
+  }
+
+  // The train and skyline sit behind the window mullions and the upper walkway.
+  // Paint the expensive layers only when the room is built.
+  function railYard(room) {
+    const random=artRng(room.skylineSeed ^ 0xa163);
+    const sky=document.createElement("canvas"), train=document.createElement("canvas");
+    sky.width=room.stage.width+100; sky.height=117;
+    train.width=864; train.height=47;
+    const s=sky.getContext("2d"), t=train.getContext("2d");
+    shaded(s,0,0,sky.width,117,"#151a37","#756285");
+    halo(s,598,66,141,"#f77f704d");
+    for (let layer=0;layer<2;layer++) {
+      for (let x=-5;x<sky.width;) {
+        const y=9+random(49)+layer*24, w=18+random(41);
+        const shade=layer ? "#142039" : "#303051";
+        rect(s,x,y,w,117-y,shade);
+        rect(s,x+3,y-4,w/2,5,shade);
+        if (!random(3)) {
+          rect(s,x+7,y-17,2,16,shade);
+          rect(s,x+7,y-18,2,2,"#de6d79");
+        }
+        for(let a=x+4;a<x+w-4;a+=6) for(let b=y+5;b<102;b+=7)
+          if(!random(4)) rect(s,a,b,3,2,random(3)?"#6687aa":"#c29087");
+        if (!random(5)) rect(s,x+w-5,y+3,2,26,"#af5e94");
+        x+=w+random(8);
+      }
+    }
+    for(let i=0;i<6;i++){
+      const x=144*i, red=i===0||i===5;
+      rect(t,x,13,144,26,"#0b1124");
+      rect(t,x+2,4,140,37,"#172136");
+      rect(t,x+8,1,128,4,"#43435d");
+      rect(t,x+3,5,138,2,"#77718a");
+      rect(t,x+3,30,138,5,red?"#a74657":"#6b334e");
+      rect(t,x+4,31,136,1,"#da7568");
+      for (const a of [x+8,x+110]) rect(t,a,41,25,6,"#0d162a");
+      for (const a of [x+17,x+99]) rect(t,a,0,25,3,"#242b43");
+      for(let j=0;j<7;j++){
+        const a=x+8+j*19;
+        rect(t,a-2,10,18,j===3?29:17,"#080f26");
+        shaded(t,a,12,14,12,"#b68974","#eac181");
+        rect(t,a,12,14,2,"#fbd79a");
+        if (random(3)) {
+          const u=a+2+random(6);
+          rect(t,u,17,4,4,"#53435a");rect(t,u-1,21,7,4,"#42384b");
+        }
+        if(j===3) rect(t,a+6,11,2,27,"#162337");
+      }
+    }
+    rect(t,2,26,6,3,"#ff5559");
+    rect(t,854,21,8,5,"#ffe9af");
+    return {sky,train};
+  }
+
+  function drawTrain(c,art,t,cameraX) {
+    c.save();
+    c.beginPath(); c.rect(42,65,972,112); c.clip();
+    c.drawImage(art.sky,Math.round(cameraX*.24)-75,64);
+    const x=Math.round((t*194+1200)%2520-960+cameraX*.1);
+    c.drawImage(art.train,x,124);
+    rect(c,42,169,972,5,"#0c1227");
+    rect(c,42,170,972,1,"#687b99");
+    shaded(c,42,65,972,112,"#0d16376b","#14224644");
+    for (let i=0;i<66;i++) {
+      const a=42+((i*167-Math.floor(t*21)+9720)%972+972)%972;
+      const b=65+(i*79+Math.floor(t*148))%112;
+      rect(c,a,b,1,6,"#acdafa35");
+    }
+    c.restore();
+  }
+
+  function drawCircuit(c,room,t) {
+    const circuit=room.stage.dock.circuit;
+    if(!circuit) return;
+    const {nodes,padX,padY,fired,delay}=circuit;
+    const ready=!room.cleared && delay===null;
+    const box=(...args)=>rect(c,...args);
+    const amber="#ffcc59";
+    let prev={x:padX,y:padY-4};
+    nodes.forEach(({x,y},i)=>{
+      const live=!room.cleared && i>=fired;
+      const armed=live && delay!==null && i===fired;
+      const mid=prev.x+Math.floor((x-prev.x)*.52);
+      const color=armed?"#fff0ad":live?"#b36e3a":"#484056";
+      for (const [size,paint] of [[5,ink],[2,color]]) {
+        c.beginPath();
+        c.moveTo(prev.x,prev.y); c.lineTo(mid,prev.y);
+        c.lineTo(mid,y+8); c.lineTo(x,y+8);
+        c.lineWidth=size; c.strokeStyle=paint; c.stroke();
+      }
+      prev={x,y:y+8};
+      box(x-12,y+12,24,5,ink);
+      if(!live) {
+        box(x-7,y+8,14,5,"#544350");box(x-5,y+6,6,2,"#a15642");
+        return;
+      }
+      box(x-10,y-12,20,26,ink);
+      box(x-8,y-10,16,22,"#912b33");
+      box(x-6,y-9,4,20,"#e55931");box(x+5,y-9,2,20,"#642637");
+      for(const a of [y-10,y+7]){
+        box(x-10,a,20,4,"#322537");box(x-9,a,18,2,armed?"#fff7cc":amber);
+      }
+      box(x-5,y-5,10,11,"#391829");
+      box(x,y-4,3,4,amber);box(x-2,y-1,5,3,amber);box(x-2,y+1,2,4,amber);
+      if (armed) halo(c,x,y,50,"#ff9129ab");
+    });
+    box(padX-32,padY-5,64,6,ink);
+    box(padX-30,padY-4,60,4,ready?amber:"#625363");
+    if (ready) {
+      for(let j=-24;j<=24;j+=12) box(padX+j,padY-4,4,4,"#824c28");
+      const y=padY-20+Math.round(Math.sin(t*4)*2);
+      for(let j=0;j<5;j++){
+        box(padX-9+j*2,y+j*2,4,3,amber);
+        box(padX+6-j*2,y+j*2,4,3,amber);
+      }
     }
   }
 
@@ -687,10 +810,10 @@ window.StreetArt = (() => {
       }
       c.restore();
     }
-    return {layer,backdrop,powered:s.powered};
+    return {layer,backdrop,rail:s.dock ? railYard(room) : null,powered:s.powered};
   }
 
-  function terrain(ctx,room,groundAt,drawLift){
+  function terrain(ctx,room,groundAt,drawLift,t=0,cameraX=0){
     let art=cache.get(room);
     if(!art || art.powered!==room.stage.powered) {
       art=build(room,groundAt);
@@ -700,7 +823,13 @@ window.StreetArt = (() => {
       ctx.drawImage(art.backdrop,0,0);
       drawLift(room.movers.find(m=>m.lift));
     }
+    if(art.rail) drawTrain(ctx,art.rail,t,cameraX);
     ctx.drawImage(art.layer,0,0);
+    if(art.rail) {
+      ctx.save();
+      drawCircuit(ctx,room,t);
+      ctx.restore();
+    }
   }
 
   // An inset sliding shutter. Reserve saturated colors for lock state.

@@ -23,7 +23,7 @@ window.CyberArsenal = (() => {
       id: "katana", key: "3", name: "赛博光刃", iconSheet: 0, iconIdx: 14,
       col: "#7dffb3", rgb: [0.49, 1.0, 0.70],
       fireRate: 0.26, speed: 0, dmg: 26, spread: 0, pierce: 99, kind: "melee",
-      desc: "斩碎弹幕，冲刺或招架后强化下一刀与远程剑气",
+      desc: "贴身挥刀反射一发来弹，冲刺或斩弹强化下一刀与剑气",
       skillName: "次元瞬闪居合", skillCd: 6.5, skillDesc: "瞬间清屏弹幕并对全房敌人发动连锁次元斩！",
     },
     {
