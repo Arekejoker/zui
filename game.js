@@ -283,6 +283,7 @@
   let lastKillPos = { x: W * 0.5, y: FLOOR_Y - 24 };
 
   const keys = {}, mouse = { u:.7, v:.5, x: W * 0.7, y: H * 0.5, down: false };
+  const pad = {active:false,index:null,buttons:0,nav:0,move:0,angle:0,fire:false,jump:false,drop:false};
   const touchState = { enabled: false, moveX: 0, drop: false, fire: false };
   let player = null;
   let bullets = [], enemyBullets = [], slashes = [], beams = [], lightnings = [], firePools = [], blackHoles = [];
@@ -293,6 +294,7 @@
   function clearKeys() {
     for (const k in keys) keys[k] = false;
     mouse.down = false;
+    resetPadActions();
     pressedTarget = null;
     clearCombatInput();
     touchState.moveX = 0; touchState.drop = false; touchState.fire = false;
@@ -305,7 +307,7 @@
   const builds = [
     { item: "phantom", weapon: 2, name: "机动近战", hint: "来弹近身时挥刀弹反。冲刺或斩弹会强化下一刀。" },
     { item: "prism", weapon: 4, name: "弹射连锁 · 新手推荐", hint: "朝敌人开火，音符碰墙会反弹，还能击中附近的敌人。" },
-    { item: "egg_pack", weapon: 0, name: "宠物协同", hint: "点左上角的蛋孵化伙伴，可打到平台后的敌人。留到清房孵化更强。" },
+    { item: "egg_pack", weapon: 0, name: "宠物协同", hint: "孵化伙伴，可打到平台后的敌人。留到清房孵化更强。" },
   ];
   const maxed = def => (player.souvenirs[def.id] || 0) >= def.max;
   let starterDraft = false;
@@ -347,7 +349,7 @@
       gear.style.color = def.col;
       gear.textContent = build ? WEAPONS[build.weapon].name + " · " + def.name
         : maxed(def) ? "已满级 · 折换 6 金币" : def.scope + "  /  Lv." + ((player.souvenirs[def.id] || 0) + 1) + " / " + def.max;
-      const pk = document.createElement("div"); pk.className = "draft-pick"; pk.style.color = def.col; pk.textContent = touchState.enabled ? "立即装备" : `[${idx + 1}] 立即装备`;
+      const pk = document.createElement("div"); pk.className = "draft-pick"; pk.style.color = def.col; pk.textContent = draftHint(idx);
       card.append(iconWrap, nm, gear, ds, pk);
       card.addEventListener("click", () => pickDraft(idx));
       elDraftCards.appendChild(card);
@@ -391,8 +393,7 @@
     const cur = vnQueue[vnIdx];
     if (!cur) { closeDialogue(); return; }
     elVnSpeaker.textContent = cur.name;
-    elVnNext.textContent = touchState.enabled ? "轻点对话框继续 ▸" : "按 E 或点击继续 ▸";
-    btnVnSkip.textContent = touchState.enabled ? "跳过" : "跳过 [Esc]";
+    dialogueHints();
     elVnSpeaker.style.color = cur.col || "#ff1e97";
     elVnBox.style.borderColor = cur.col || "#ff1e97";
     const portrait = $("vn-boss");
@@ -414,7 +415,9 @@
       b.className = "vn-choice-btn";
       b.style.borderColor = ch.col || "#35e6ff";
       b.style.color = ch.col || "#fff";
-      b.textContent = touchState.enabled ? ch.label : `[${elVnChoices.childElementCount + 1}] ${ch.label}`;
+      b.dataset.label=ch.label;
+      b.dataset.number=elVnChoices.childElementCount+1;
+      b.textContent=choiceHint(ch.label,b.dataset.number);
       if (ch.detail) {
         const detail = document.createElement("small");
         detail.textContent = ch.detail;
@@ -756,7 +759,7 @@
       btn.title = wp.name;
       btn.className = "wp-slot" + (player && player.weaponIdx === idx ? " active" : "");
       btn.appendChild(makeIconCanvas(wp.iconSheet, wp.iconIdx, 18));
-      const sp = document.createElement("span"); sp.textContent = `[${wp.key}] ${wp.name}`;
+      const sp = document.createElement("span"); sp.textContent = pad.active ? "[LB] "+wp.name : `[${wp.key}] ${wp.name}`;
       btn.appendChild(sp);
       btn.addEventListener("click", () => { if (canPlay()) selectWeapon(idx); });
       elWeaponBar.appendChild(btn);
@@ -769,7 +772,7 @@
     player.weaponIdx = (idx + WEAPONS.length) % WEAPONS.length;
     buildWeaponBar();
     const wp = WEAPONS[player.weaponIdx];
-    showToast(`${wp.name} · ${touchState.enabled ? "大招" : "[R]"} ${wp.skillName}`, wp.desc);
+    showToast(`${wp.name} · ${touchState.enabled ? "大招" : pad.active ? "[Y]" : "[R]"} ${wp.skillName}`, wp.desc);
   }
 
   const hookApi = {
@@ -924,6 +927,7 @@
   }
 
   function resetGame(initialFloor = 1, showStoryIntro = false) {
+    pad.angle=0; pad.hasAimed=false;
     setBounds(null);
     clearKeys();
     dismissDialogs();
@@ -1208,7 +1212,7 @@
     }
 
     if (curRoom.props.some(p => p.kind === "supply" && !p.used)) {
-      showToast(touchState.enabled ? "争夺红心 · 7 秒内靠近点补给" : "争夺红心 · 7 秒内靠近按 E", "先拿红心，超时后敌人会吞食补给，生命 +35。");
+      showToast(touchState.enabled ? "争夺红心 · 7 秒内靠近点补给" : "争夺红心 · 7 秒内靠近"+actionHint(), "先拿红心，超时后敌人会吞食补给，生命 +35。");
     } else if (curRoom.type === "secret") {
       showToast("隐藏唱片库", "收集金币与纪念品，从原路返回。");
     }
@@ -1694,7 +1698,7 @@
     if (!running || !player || player.skillCd > 0) return;
     const wp = WEAPONS[player.weaponIdx], st = getStats(player, wp);
     player.skillMaxCd = wp.skillCd; player.skillCd = wp.skillCd;
-    showToast(`⚡ ${touchState.enabled ? "大招" : "[R]"} ${wp.skillName}!`, wp.skillDesc); shake = Math.max(shake, 7.5); CyberAudio.skillUlt();
+    showToast(`⚡ ${touchState.enabled ? "大招" : pad.active ? "[Y]" : "[R]"} ${wp.skillName}!`, wp.skillDesc); shake = Math.max(shake, 7.5); CyberAudio.skillUlt();
     if (wp.id === "smg") { player.overdriveTimer = 3.2; CyberAudio.pickup(); burstParticles(player.x, player.y - 24, "#35e6ff", 24, 150); }
     else if (wp.id === "railgun") {
       const gx = player.x, gy = player.y - 24, a = player.aimAngle;
@@ -1715,7 +1719,7 @@
       particles.push({ x: player.x, y: player.y - 24, vx: 0, vy: 0, life: 0.30, maxLife: 0.30, ringRad: 220, col: "#ffe36e" });
       for (const e of curRoom.enemies) { e.stun = e.type === "boss" ? 0.3 : 2.0; hitEnemy(e, st.baseDmg * 2, "#ffe36e", 0, 0, 1, true); }
     } else if (wp.id === "blackhole") {
-      if (blackHoles.length === 0) blackHoles.push({ x: mouse.x, y: mouse.y, vx: 0, vy: 0, life: 0.05, dmg: st.baseDmg, tick: 0, r: 12 });
+      if (blackHoles.length === 0) blackHoles.push({ ...(pad.active ? padPoint() : {x:mouse.x,y:mouse.y}), vx: 0, vy: 0, life: 0.05, dmg: st.baseDmg, tick: 0, r: 12 });
       for (const bh of blackHoles) explodeAt(bh.x, bh.y, 92, bh.dmg * 4, "#b86bff");
       blackHoles = [];
     }
@@ -1881,7 +1885,7 @@
   function openChest(chest, viaBomb = false) {
     if (chest.opened) return;
     if (chest.locked && !viaBomb) {
-      if (player.keys <= 0) { showToast("🔒 需要 1 把金钥匙", "或按 G 扔炸弹直接炸开！"); return; }
+      if (player.keys <= 0) { showToast("🔒 需要 1 把金钥匙", pad.active ? "或按 B 扔炸弹直接炸开！" : "或按 G 扔炸弹直接炸开！"); return; }
       player.keys--;
     }
     chest.opened = true; chest.locked = false; CyberAudio.pickup();
@@ -2146,12 +2150,24 @@
   prompt.onclick = e => {
     const target = e.detail ? pressedTarget : activeAction?.target;
     prompt.blur();
-    if (target) tryInteract(target);
+    if (target && (touchState.enabled || !e.detail)) tryInteract(target);
     pressedTarget = null;
   };
 
   function setText(el, text) {
     if (el.textContent !== text) el.textContent = text;
+  }
+
+  const actionHint = () => pad.active ? "按 RB" : "按 E";
+  const jumpHint = () => pad.active ? "按 A" : "按空格";
+  function walkHint(left) {
+    if (pad.active) return left ? "左摇杆向左" : "左摇杆向右";
+    return left ? "按住 A" : "按住 D";
+  }
+  function fireHint(melee,touch) {
+    if (pad.active) return melee ? "靠近后按住 RT" : "右摇杆瞄准，按住 RT";
+    if (touch) return melee ? "靠近后按住挥刀" : "按住连射，自动瞄准";
+    return melee ? "靠近后按住左键" : "瞄准敌人，按住左键";
   }
 
   function showGoal(title, text) {
@@ -2163,16 +2179,16 @@
     const lesson = !tutState.engaged ? "move" : floorPortal ? "interact" : "fire";
     if (elTouchControls.dataset.lesson !== lesson) elTouchControls.dataset.lesson = lesson;
     if (lesson === "move")
-      return showGoal("操作练习 1/3 · 移动", touch ? "向右推左下角摇杆，走到绿旗" : "按住 D 向右走到绿旗");
+      return showGoal("操作练习 1/3 · 移动", touch ? "向右推左下角摇杆，走到绿旗" : walkHint(false)+" 走到绿旗");
     if (lesson === "fire") {
       const melee = WEAPONS[player.weaponIdx].kind === "melee";
-      const attack = touch ? "按住「连射」自动瞄准" : "对准靶机，按住鼠标左键";
+      const attack = touch ? "按住「连射」自动瞄准" : pad.active ? "右摇杆对准靶机，按住 RT" : "对准靶机，按住鼠标左键";
       return showGoal("操作练习 2/3 · 击毁靶机 ×" + curRoom.enemies.length,
-        melee ? "按 1 换回远程武器" : attack);
+        melee ? (pad.active ? "按 LB 换回远程武器" : "按 1 换回远程武器") : attack);
     }
-    const enter = touch ? "点「进入」" : "按 E";
+    const enter = touch ? "点「进入」" : actionHint();
     showGoal("操作练习 3/3 · " + tutState.label, activeAction ?
-      enter + "，也可以点传送门上方的提示" : "走到右侧传送门旁，" + enter);
+      enter + (touch ? "，也可以点传送门上方的提示" : " 进入传送门") : "走到右侧传送门旁，" + enter);
   }
 
   function isFirstFight() {
@@ -2325,7 +2341,7 @@
   function lessonCue(touch) {
     const r=curRoom, s=r.stage, intro=r.lesson==="intro";
     if (s.sector==="reactor" && r.heat)
-      return (intro ? "演示 · " : "") + (touch ? "橙区点冲刺泄压，或跳离" : "橙区按 Shift 泄压，或跳离");
+      return (intro ? "演示 · " : "") + (touch ? "橙区点冲刺泄压，或跳离" : pad.active ? "橙区按 LT 泄压，或跳离" : "橙区按 Shift 泄压，或跳离");
     if (s.sector==="cryo" && cryoPillars.length) {
       if (cryoPillars.some(p=>p.cover>0)) return "贴近地面，躲到蓝墙后挡弹";
       return intro ? "演示 · 冰柱落下后变成掩体" : "先离开蓝色竖线，等冰柱变成墙";
@@ -2339,7 +2355,7 @@
       const copying=r.enemies.find(e=>e.copyAngle!=null);
       if (copying) return "避开复制攻击 · "+WEAPONS[copying.copy].name;
       if (landmark() && !landmark().ready) return intro ?
-        (touch ? "靠近绿镜点「穿镜」，解锁镜匣" : "靠近绿镜按 E 换位，解锁镜匣") :
+        (touch ? "靠近绿镜点「穿镜」，解锁镜匣" : "靠近绿镜"+actionHint()+" 换位，解锁镜匣") :
         "穿绿镜换位避开射线，出镜短暂无敌";
     }
     if (s.sector==="astral") {
@@ -2438,9 +2454,9 @@
     const firstClear = isFirstFight() && curRoom.cleared;
     const title = firstClear ? "首战完成" : (Story.practice ? "试玩 · " : "") + "F" + floor.floorNum + " · " + (curRoom.stage?.name || roomNames[curRoom.type] || "探索") + wave;
     if (openingExit()) {
-      const walk = { R: touch ? "摇杆向右" : "按住 D", L: touch ? "摇杆向左" : "按住 A" }[nextDoor];
+      const walk = { R: touch ? "摇杆向右" : walkHint(false), L: touch ? "摇杆向左" : walkHint(true) }[nextDoor];
       return showGoal("F1 · 暴食街 ｜ 击败暴食领主", walk ?
-        walk + " 走进" + (nextDoor === "R" ? "右" : "左") + "门，或点「进入首战」" : "点击「进入首战」开始战斗");
+        walk + " 走进" + (nextDoor === "R" ? "右" : "左") + (pad.active ? "门" : "门，或点「进入首战」") : pad.active ? "跟随绿色箭头进入首战" : "点击「进入首战」开始战斗");
     }
     if (floorPortal) {
       const route = guideRoute(touch);
@@ -2457,7 +2473,7 @@
       if (circuit && circuit.delay===null && (!isFirstFight() || player.usage.some(Boolean)) &&
           player.x < circuit.padX+130 && player.y>=circuit.padY-106 && !curRoom.reinforced &&
           curRoom.enemies.some(e=>!outsideView(e))) {
-        const jump = touch ? "点跳跃" : "按空格";
+        const jump = touch ? "点跳跃" : jumpHint();
         const label = isFirstFight() ? "首战 · 清完两波开门" : title;
         if (player.x<145 && player.onGround) return showGoal(label,"向右走，靠近条纹侧板后"+jump);
         if (player.y===circuit.padY && player.onGround)
@@ -2469,22 +2485,21 @@
       }
       if (isFirstFight()) {
         const melee = WEAPONS[player.weaponIdx].kind === "melee";
-        const attack = touch ? (melee ? "靠近后按住挥刀" : "按住连射，自动瞄准") :
-          (melee ? "靠近后按住左键" : "瞄准敌人，按住左键");
+        const attack = fireHint(melee,touch);
         const waveTitle = "首战 · " + (curRoom.reinforced ? "最后一波" : "第一波") + " · 剩 " + curRoom.enemies.length + " 名敌人";
         if (curRoom.enemies.length && curRoom.enemies.every(outsideView))
           return showGoal(waveTitle, "跟随红箭头找敌人，消灭两波开门");
         if (touch && aimBlocked) return showGoal(waveTitle, "前方有掩体 · 跳起或绕到另一侧");
         if (curRoom.lesson === "intro") {
           const warning = curRoom.enemies.some(e => e.aimWarn) || enemyBullets.some(b => (player.x-b.x)*b.vx > 0);
-          const cue = warning ? (touch ? "子弹靠近时点跳跃" : "子弹靠近时按空格") :
+          const cue = warning ? (touch ? "子弹靠近时点跳跃" : "子弹靠近时"+jumpHint()) :
             curRoom.enemies.some(e => e.type === "hopper") ? "先避开跳怪" : "清完两波开门";
           return showGoal("首战 · 雨夜小巷 · " + (curRoom.reinforced ? "2/2" : "1/2"), attack + " · " + cue);
         }
         if (!curRoom.reinforced) return showGoal(waveTitle, attack + " · 清完两波开门");
         return showGoal(waveTitle, player.skillCd <= 0 ?
-          (touch ? "点「大招」消灭最后一波" : "按 R 放大招，消灭最后一波") :
-          (touch ? (melee ? "冲刺后挥刀 · 迎弹反击" : "点冲刺躲弹，按住连射") : "Shift 冲刺躲弹，按住左键攻击"));
+          (touch ? "点「大招」消灭最后一波" : pad.active ? "按 Y 放大招，消灭最后一波" : "按 R 放大招，消灭最后一波") :
+          (touch ? (melee ? "冲刺后挥刀 · 迎弹反击" : "点冲刺躲弹，按住连射") : pad.active ? "LT 冲刺躲弹，按住 RT 攻击" : "Shift 冲刺躲弹，按住左键攻击"));
       }
       if (curRoom.stage && !curRoom.stage.shaft && curRoom.enemies.length && curRoom.enemies.every(outsideView))
         return showGoal(title, "跟随红箭头找敌人，消灭后开门");
@@ -2492,7 +2507,7 @@
         return showGoal(title, curRoom.stage.dock ? "货台挡住了目标 · 跳上台面或绕到另一侧"
           : curRoom.stage.kitchen ? "餐台挡住了目标 · 从左边跳上窗口" : "目标在掩体后 · 换到另一层再攻击");
       if (curRoom.dockTrial && WEAPONS[player.weaponIdx].kind==="melee")
-        return showGoal(title,touch ? "近身点挥刀弹反 · 冲刺强化下一刀" : "近身点左键弹反 · 冲刺强化下一刀");
+        return showGoal(title,touch ? "近身点挥刀弹反 · 冲刺强化下一刀" : pad.active ? "近身按 RT 弹反 · LT 冲刺强化下一刀" : "近身点左键弹反 · 冲刺强化下一刀");
       if (curRoom.stage?.dock && curRoom.barricades.some(b=>b.panel))
         return showGoal(title, "消灭敌人开门 · 跳上货台，或击碎黄黑侧板穿行");
       if (curRoom.stage?.court && curRoom.barricades.some(b=>b.cache))
@@ -2515,7 +2530,7 @@
         if (curRoom.enemies.every(e => e.waitAbove))
           return showGoal(title, "↑ 沿两侧检修台往上跳，清理上层敌人");
         if (curRoom.enemies.every(e => e.y > view.y + view.h))
-          return showGoal(title, touch ? "↓ 按下落前往底层清敌" : "↓ 按 S 穿过平台，前往底层清敌");
+          return showGoal(title, touch ? "↓ 按下落前往底层清敌" : pad.active ? "↓ 左摇杆下拉，前往底层清敌" : "↓ 按 S 穿过平台，前往底层清敌");
         if (!curRoom.stage.powered)
           return showGoal(title, "上下两层都有敌人 · 中层金色踏板启动货梯");
       }
@@ -2528,7 +2543,7 @@
       }
       if (curRoom.stage?.rings?.some(r => !r.used && Math.hypot(player.x-r.x, player.y-22-r.y)<105))
         return showGoal(title, "穿过金环恢复空中跳跃 · 消灭敌人开门");
-      const attack = WEAPONS[player.weaponIdx].kind === "melee" ? (touch ? "靠近后按住挥刀" : "靠近后按住左键") : (touch ? "按住连射" : "瞄准后按住左键");
+      const attack = fireHint(WEAPONS[player.weaponIdx].kind==="melee",touch);
       if (curRoom.stage?.pad && !curRoom.stage.powered)
         return showGoal(title, "消灭敌人开门 · 可踩金色踏板" + switchHint());
       return showGoal(title, attack + "，消灭敌人开门");
@@ -2553,16 +2568,16 @@
   // Point at the next reachable action, even if the destination is off camera.
   function guideRoute(touch) {
     if (tutState || (!curRoom.cleared && !floorPortal)) return null;
-    const enter = touch ? "点「进门」" : "按 E 进门";
-    const jump = touch ? "点跳跃" : "按空格";
-    const drop = touch ? "摇杆下拉" : "按住 S";
+    const enter = touch ? "点「进门」" : actionHint()+" 进门";
+    const jump = touch ? "点跳跃" : jumpHint();
+    const drop = touch ? "摇杆下拉" : pad.active ? "左摇杆下拉" : "按住 S";
     const cx = W/2, dx = cx - player.x, centered = Math.abs(dx) <= 32;
     const walk = dx > 0 ? "向右 →" : "← 向左";
     if (floorPortal) {
       const n = floor.floorNum+1;
       const ready = Math.hypot(dx,player.y-FLOOR_Y)<34;
       return {name:"进入第 " + n + " 层 · " + CyberDungeon.getBiome(n).sin.split(" ")[0],
-        text: ready ? (touch ? "点「进入」" : "按 E 进入") : centered ? drop + "到传送门" : walk + " 走到传送门",
+        text: ready ? (touch ? "点「进入」" : actionHint()+" 进入") : centered ? drop + "到传送门" : walk + " 走到传送门",
         control:ready ? "interact" : "move", x:cx, y:FLOOR_Y, mark:"传送门"};
     }
     if (!nextDoor) return null;
@@ -2578,13 +2593,13 @@
     const destX = side === "L" ? WALL_L : side === "R" ? WALL_R : cx;
     const block = curRoom.barricades.find(b => player.onGround && player.y > b.y+4 && player.y-38 < b.y+b.h &&
       Math.abs(b.x+b.w/2-player.x)<80 && (destX-player.x)*(b.x+b.w/2-player.x)>0 && Math.abs(destX-player.x)>32);
-    if (block?.panel) return step((touch ? (WEAPONS[player.weaponIdx].kind==="melee" ? "贴近侧板按住挥刀" : "面向侧板，按住连射") : "瞄准条纹侧板，按住左键"), "fire", block.x+block.w/2, block.y+24, "侧板");
+    if (block?.panel) return step((touch ? (WEAPONS[player.weaponIdx].kind==="melee" ? "贴近侧板按住挥刀" : "面向侧板，按住连射") : pad.active ? "瞄准条纹侧板，按住 RT" : "瞄准条纹侧板，按住左键"), "fire", block.x+block.w/2, block.y+24, "侧板");
     if (block) return step(jump + "越过路障，或击碎它", "jump", block.x+block.w/2, block.y, "路障");
     if (side === "L" || side === "R") {
       const x = destX;
       const dir = side === "L" ? "左" : "右";
       const high = player.y < groundAt(player.x)-28;
-      const text = high ? down + "，再向" + dir + "走" : (touch ? "摇杆向" + dir : side === "L" ? "按住 A" : "按住 D") + " 走进" + dir + "门";
+      const text = high ? down + "，再向" + dir + "走" : (touch ? "摇杆向" + dir : walkHint(side==="L")) + " 走进" + dir + "门";
       return step(text, "move", x, groundAt(x), dir+"门");
     }
     const upper = side === "U";
@@ -2607,7 +2622,7 @@
   function updateGuidance() {
     const playing = canPlay() && !!curRoom;
     activeAction = playing ? interactionTarget() : null;
-    const showEntrance = playing && !!openingExit();
+    const showEntrance = playing && !pad.active && !!openingExit();
     firstDoor.toggleAttribute("hidden", !showEntrance);
     if (showEntrance && firstDoor.dataset.side !== nextDoor) {
       firstDoor.dataset.side = nextDoor;
@@ -2860,7 +2875,7 @@
       if (item.kind === "souvenir") grantSouvenir(item.def);
       else if (item.kind === "heart") { heal(2, true); CyberAudio.pickup(); }
       else if (item.kind === "key") { player.keys += 1; CyberAudio.pickup(); showToast("🔑 金钥匙 +1", "去开宝箱！"); }
-      else if (item.kind === "bomb") { player.bombs += 2; CyberAudio.pickup(); showToast("💣 霓虹炸弹 +2", "按 G 投掷！"); }
+      else if (item.kind === "bomb") { player.bombs += 2; CyberAudio.pickup(); showToast("💣 霓虹炸弹 +2", pad.active ? "按 B 投掷！" : "按 G 投掷！"); }
       syncHud(); return;
     }
   }
@@ -2988,7 +3003,215 @@
   });
 
   // ── Input & Quick-Warp Buttons ────────────────────────────────────────────
+  // Standard gamepad layout. Never manufacture keyboard events: a held trigger
+  // and a one-shot interaction must remain independent across input devices.
+  function resetPadActions() {
+    pad.move=0;
+    pad.fire=pad.jump=pad.drop=false;
+    pad.waitNeutral=true;
+  }
+
+  function refreshInputLabels() {
+    const touch=touchState.enabled;
+    $("dash-label").textContent=pad.active ? "冲刺 LT" : touch ? "冲刺" : "冲刺 Shift";
+    $("skill-label").textContent=pad.active ? "大招 Y" : touch ? "大招" : "大招 R";
+    $("action-key").textContent=pad.active ? "RB" : touch ? "点按" : "E";
+    $("hatch-key").textContent=pad.active ? "X" : "H";
+    $("btn-pause").textContent=pad.active ? "暂停 Start" : "Ⅱ 暂停";
+    btnGuideClose.textContent=btnHubClose.textContent=pad.active ? "关闭 [B]" : "关闭 [ESC]";
+    $("close-settings").textContent=pad.active ? "返回 [B]" : "返回 [Esc]";
+    if (vnActive) dialogueHints();
+    elDraftCards.querySelectorAll(".draft-pick").forEach((el,i)=>{
+      el.textContent=draftHint(i);
+    });
+    for (const el of elVnChoices.children) {
+      el.firstChild.textContent=choiceHint(el.dataset.label,el.dataset.number);
+    }
+    if (player) buildWeaponBar();
+  }
+
+  function draftHint(i) {
+    return pad.active ? "A 确认装备" : touchState.enabled ? "立即装备" : "["+(i+1)+"] 立即装备";
+  }
+  function choiceHint(label,n) {
+    return pad.active ? label : touchState.enabled ? label : "["+n+"] "+label;
+  }
+  function dialogueHints() {
+    elVnNext.textContent=pad.active ? "按 A 继续 ▸" : touchState.enabled ? "轻点对话框继续 ▸" : "按 E 或点击继续 ▸";
+    btnVnSkip.textContent=pad.active ? "跳过 [B]" : touchState.enabled ? "跳过" : "跳过 [Esc]";
+  }
+  function setPadMode(on) {
+    if (pad.active===on) return;
+    clearKeys();
+    pad.active=on;
+    document.body.classList.toggle("gamepad",on);
+    if (on) { pad.angle=player?.aimAngle ?? 0; pad.hasAimed=false; }
+    else markPadItem(null);
+    setTouchControls(prefs.touch);
+  }
+  function markPadItem(item) {
+    if (pad.item===item) return;
+    pad.item?.classList.remove("pad-selected");
+    pad.item=item;
+    if (!item) return;
+    item.classList.add("pad-selected");
+    item.scrollIntoView({block:"nearest",inline:"nearest"});
+  }
+  function padMenu() {
+    if (!$("settings").hidden) return $("settings");
+    if (hubOpen) return elHubModal;
+    if (guideOpen) return elGuideModal;
+    if (!$("replace-modal").hidden) return $("replace-modal");
+    if (!elOverlay.classList.contains("hidden")) return $("menu-modes").hidden ? elOverlay : $("menu-modes");
+    if (elRunCard.classList.contains("show")) return elRunCard;
+    if (paused) return $("pause-modal");
+    if (draftOpen) return elDraftCards;
+    if (vnActive) return elVnChoices.classList.contains("show") ? elVnChoices : elVnBox;
+    return null;
+  }
+  function navigatePad(root,pressed,dx,dy) {
+    if (root===elVnBox) {
+      markPadItem(null);
+      if (pressed(1)) closeDialogue();
+      else if (pressed(0)) advanceDialogue();
+      return;
+    }
+    if (pressed(1) || pressed(9)) {
+      if (root===$("settings")) return closeSettings();
+      if (hubOpen) return closeHub();
+      if (guideOpen) return btnGuideClose.click();
+      if (root===$("replace-modal")) return $("btn-cancel").click();
+      if (paused) return setPaused(false);
+      if (root===$("menu-modes")) return showModes(false);
+      if (root===elRunCard) return mainMenu();
+    }
+    if (root===elGuideModal) {
+      if (dy) $("btn-guide-close").closest(".hub-panel")?.scrollBy(0,dy*95);
+      if (pressed(0)) btnGuideClose.click();
+      return;
+    }
+    const changed=root!==pad.root || !pad.item?.isConnected || pad.item?.disabled;
+    if (!changed && !dx && !dy && !pressed(0)) return;
+    const items=[...root.querySelectorAll("button,summary,select,input")].filter(el=>!el.disabled && el.getClientRects().length);
+    if (!items.length) return markPadItem(null);
+    let item=changed ? (root===$("pause-modal") ? $("btn-resume") : items[0]) : pad.item;
+    if (!items.includes(item)) item=items[0];
+    if (dx && item.type==="range") {
+      if (dx>0) item.stepUp(); else item.stepDown();
+      item.dispatchEvent(new Event("input",{bubbles:true}));
+    } else if (dx && item===roomPicker) {
+      const end=item.options.length-1;
+      item.selectedIndex=item.selectedIndex===0 ? (dx>0 ? 1 : end) : 1+(item.selectedIndex-1+dx+end)%end;
+    } else if (dx || dy) {
+      item=items[(items.indexOf(item)+(dy||dx)+items.length)%items.length];
+    }
+    markPadItem(item);
+    if (!pressed(0)) return;
+    if (item===roomPicker) {
+      if (item.selectedIndex) item.dispatchEvent(new Event("change"));
+    } else item.click();
+  }
+
+  function aimPad() {
+    player.aimAngle=pad.angle;
+    player.facing=Math.cos(pad.angle)<0 ? -1 : 1;
+  }
+  function padPoint() {
+    const x=player.x, y=player.y-24, dx=Math.cos(pad.angle), dy=Math.sin(pad.angle);
+    const rx=(view.x+(dx<0 ? 8 : view.w-8)-x)/dx;
+    const ry=(view.y+(dy<0 ? 8 : view.h-8)-y)/dy;
+    const distance=Math.max(0,Math.min(130,dx ? rx : Infinity,dy ? ry : Infinity));
+    return {x:x+distance*dx,y:y+distance*dy};
+  }
+
+  function pollGamepad() {
+    if (!navigator.getGamepads || !assetsReady || document.hidden || pad.blurred || pad.unavailable) return;
+    let devices;
+    try { devices=navigator.getGamepads(); }
+    catch { pad.unavailable=true; return; } // e.g. an iframe with gamepad access disabled
+    const valid=p=>p?.connected && p.mapping==="standard" && p.axes.length>=4 && p.buttons.length>=16;
+    let device=devices[pad.index];
+    if (!valid(device)) {
+      if (pad.index!==null) {
+        const pause=pad.active && canPlay();
+        setPadMode(false);
+        pad.index=null; pad.buttons=0; pad.nav=0;
+        if (pause) setPaused(true);
+        return;
+      }
+      device=Array.from(devices).find(valid);
+      if (!device) return;
+      pad.index=device.index;
+    }
+    const [lx,ly,rx,ry]=device.axes;
+    let bits=0;
+    for (let i=0;i<16;i++) {
+      const b=device.buttons[i];
+      if ((i===6 || i===7) ? b.value>.32 || b.pressed : b.pressed) bits|=1<<i;
+    }
+    if (pad.refocused) {
+      // Ignore controls already held while the game was in the background.
+      if (bits || Math.hypot(lx,ly)>.2 || Math.hypot(rx,ry)>.22) return;
+      pad.refocused=false;
+    }
+    const edges=bits & ~pad.buttons;
+    pad.buttons=bits;
+    const held=i=>!!(bits & (1<<i)), pressed=i=>!!(edges & (1<<i));
+    const stick=Math.hypot(rx,ry)>.22, movement=Math.abs(lx)>.2 || Math.abs(ly)>.55;
+    const engaged=stick || movement;
+    const newMotion=engaged && !pad.engaged;
+    pad.engaged=engaged;
+    if (!pad.active) {
+      if (!(edges || newMotion || pad.justConnected)) return;
+      pad.justConnected=false;
+      setPadMode(true);
+      pad.waitNeutral=false;
+    }
+    const nav=Math.abs(ly)>.58 ? (ly<0 ? 12 : 13) : Math.abs(lx)>.58 ? (lx<0 ? 14 : 15) : 0;
+    const direction=nav && !pad.nav ? nav : 0;
+    pad.nav=nav;
+    const move=i=>Number(pressed(i) || direction===i);
+    if (elOverlay.inert) return;
+    const root=padMenu();
+    if (root) {
+      navigatePad(root,pressed,move(15)-move(14),move(13)-move(12));
+      pad.root=root;
+      return;
+    }
+    markPadItem(null);
+    pad.root=null;
+    if (!canPlay()) return;
+    if (pressed(9)) return setPaused(true);
+    if (pad.waitNeutral) {
+      if (bits || movement) return;
+      pad.waitNeutral=false;
+    }
+    if (stick) pad.angle=Math.atan2(ry,rx);
+    pad.move=Number(held(15))-Number(held(14)) || (Math.abs(lx)>.2 ? Math.sign(lx)*(Math.min(1,Math.abs(lx))-.2)/.8 : 0);
+    pad.drop=held(13) || ly>.65;
+    pad.jump=held(0);
+    pad.fire=held(7);
+    if (!stick && !pad.fire && pad.move && !pad.hasAimed) pad.angle=pad.move<0 ? Math.PI : 0;
+    if (stick) pad.hasAimed=true;
+    aimPad();
+    if (pressed(0) && !pad.drop) player.jumpBuf=.14;
+    if (pressed(6)) tryDash();
+    if (pressed(4)) selectWeapon(player.weaponIdx+1);
+    if (pressed(7)) pendingShot=.1;
+    if (pressed(3)) triggerWeaponSkill();
+    if (pressed(1)) throwBomb();
+    if (pressed(2)) hatchOneEgg();
+    if (pressed(5)) tryInteract();
+  }
+
+
+  window.addEventListener("gamepadconnected",e=>{
+    if (e.gamepad.mapping==="standard" && pad.index===null) pad.justConnected=true;
+  });
+  window.addEventListener("pointerdown",()=>setPadMode(false),true);
+  window.addEventListener("keydown",e=>{if (!e.repeat) setPadMode(false);},true);
   function updateMousePos(e) {
+    if (pad.active && (e.type!=="mousemove" || e.movementX || e.movementY)) setPadMode(false);
     const point = localPoint(canvas, e.clientX, e.clientY);
     mouse.u = point.x;
     mouse.v = point.y;
@@ -2996,7 +3219,21 @@
     mouse.y = view.y + mouse.v * view.h;
   }
   canvas.addEventListener("mousemove", updateMousePos);
+  // Side buttons can arrive while left is held. Never move the crosshair or
+  // clear fire on their release. Prevent browser back/forward over the stage.
+  const sideButton=e=>e.button===3 || e.button===4;
+  for (const type of ["mousedown","mouseup","auxclick"]) {
+    $("stage-wrap").addEventListener(type,e=>{
+      if (!sideButton(e) || !running) return;
+      e.preventDefault();
+      if (type==="mousedown" && canPlay()) {
+        CyberAudio.unlock();
+        tryInteract();
+      }
+    },true);
+  }
   canvas.addEventListener("mousedown", (e) => {
+    if (sideButton(e)) return;
     if (!canPlay()) return;
     updateMousePos(e); CyberAudio.unlock();
     if (e.button === 2) tryDash();
@@ -3005,7 +3242,7 @@
   });
   window.addEventListener("mouseup", (e) => { if (e.button === 0) mouse.down = false; });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  canvas.addEventListener("wheel", (e) => { if (!canPlay()) return; e.preventDefault(); selectWeapon(player.weaponIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
+  canvas.addEventListener("wheel", (e) => { if (!canPlay()) return; e.preventDefault(); setPadMode(false); selectWeapon(player.weaponIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
 
   // Button edges survive a short tap between frames or the tail of a cooldown.
   // Do not queue actions across pauses, changes of room, or a lost focus.
@@ -3020,7 +3257,7 @@
       return;
     }
     pendingDash=0;
-    const mv = ((keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) - (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0)) || touchState.moveX;
+    const mv = ((keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) - (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0)) || touchState.moveX || Math.sign(pad.move);
     player.dashDir = mv !== 0 ? mv : player.facing;
     if (WEAPONS[player.weaponIdx].kind === "melee") player.bladeCharge = 1.2;
     player.dashClaimed = false;
@@ -3129,7 +3366,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       player.halfHeart ? "已积累半颗红心" : ""].filter(Boolean).join("\n");
     $("pause-pets").textContent = [pets.length ? petSummary() : "",
       lead && (lead.name + " · " + (paths[lead.path] || "随队清房 " + (lead.bond || 0) + "/2 · 可进化一次")),
-      eggs.length ? "下一枚 · " + next.name + "。按 H 或点宠蛋立即孵化，清战斗房自动强化孵化一枚，" + next.bonus + "。" : ""].filter(Boolean).join("\n");
+      eggs.length ? "下一枚 · " + next.name + (pad.active ? "。按 X" : "。按 H 或点宠蛋")+"立即孵化，清战斗房自动强化孵化一枚，" + next.bonus + "。" : ""].filter(Boolean).join("\n");
     petActions();
     $("pause-save").textContent = Story.practice ? "自由试玩 · 本局不会写入正式进度"
       : !floor.floorNum ? "进入第一层并选择初始装备后开始自动保存"
@@ -3243,7 +3480,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
     resetGame(initialFloor, !practice);
   }
 
-  window.addEventListener("blur", autoPause);
+  window.addEventListener("blur",()=>{ pad.blurred=true; autoPause(); });
+  window.addEventListener("focus",()=>{ pad.blurred=false; pad.refocused=pad.index!==null; });
   document.addEventListener("visibilitychange", () => { if (document.hidden) autoPause(); });
   $("btn-hatch").onclick = () => { if (canPlay()) hatchOneEgg(); };
   $("btn-pause").onclick = () => setPaused(true);
@@ -3258,7 +3496,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     station.dockTrial=true;
     selectWeapon(2);
     enterRoom(station.key,"R");
-    showToast(touchState.enabled ? "近身来弹 · 点挥刀弹反" : "近身来弹 · 点左键弹反","");
+    showToast(touchState.enabled ? "近身来弹 · 点挥刀弹反" : pad.active ? "近身来弹 · 按 RT 弹反" : "近身来弹 · 点左键弹反","");
   }
   $("btn-dock-trial").onclick = () => leaveTitle(startDockTrial);
   $("btn-replace").onclick = () => {
@@ -3416,12 +3654,11 @@ ${wp.skillName} · ${wp.skillDesc}`;
 
   // ── Mobile / Tablet Virtual Joystick & Multi-Touch Controls ───────────────
   function setTouchControls(on) {
+    on=on && !pad.active;
     touchState.enabled = on;
     elTouchControls.classList.toggle("active", on);
     btnTouch.checked = on;
-    $("dash-label").textContent = on ? "冲刺" : "冲刺 Shift";
-    $("skill-label").textContent = on ? "大招" : "大招 R";
-    $("action-key").textContent = on ? "点按" : "E";
+    refreshInputLabels();
   }
   const joyBase = $("joy-base"), joyKnob = $("joy-knob");
   let joyPid = null;
@@ -3688,16 +3925,17 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const post = Story.POST_BOSS_STORIES[floor.floorNum];
     playDialogue(post.lines, () => {
       floorPortal = { x: W / 2, y: FLOOR_Y };
-      showToast(credited ? "原罪领主击破！+25💎 原罪结晶" : "原罪领主击破 · 本层结晶已领取", `靠近中央传送门，${touchState.enabled ? "点「进入」" : "按 E"}前往第 ${floor.floorNum + 1} 层。`);
+      showToast(credited ? "原罪领主击破！+25💎 原罪结晶" : "原罪领主击破 · 本层结晶已领取", `靠近中央传送门，${touchState.enabled ? "点「进入」" : actionHint()}前往第 ${floor.floorNum + 1} 层。`);
     }, post.choices);
     syncHud();
   }
 
   function update(dt) {
+    pollGamepad();
     step(dt);
     if (canPlay()) {
       const waiting = curRoom.cleared && !tutState && player.onGround && Math.abs(player.vx)<1 &&
-        !mouse.down && !touchState.fire && !draftOpen && !openingExit();
+        !mouse.down && !pad.fire && !touchState.fire && !draftOpen && !openingExit();
       routeIdle = waiting ? routeIdle + dt : 0;
     }
     updateCombatDisplay();
@@ -3795,7 +4033,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     player.fireCd = Math.max(0, player.fireCd - dt);
     player.poseTime = Math.max(0, (player.poseTime || 0) - dt);
     player.muzzleFlash = Math.max(0, player.muzzleFlash - dt);
-    player.dropTimer = touchState.drop || keys.KeyS || keys.ArrowDown ? .22 : Math.max(0, player.dropTimer - dt);
+    player.dropTimer = pad.drop || touchState.drop || keys.KeyS || keys.ArrowDown ? .22 : Math.max(0, player.dropTimer - dt);
     player.jumpBuf = Math.max(0, player.jumpBuf - dt);
     elDashBar.style.width = `${Math.round((1 - player.dashCd / dashCooldown()) * 100)}%`;
     elSkillBar.style.width = `${Math.round((1 - player.skillCd / Math.max(1, player.skillMaxCd)) * 100)}%`;
@@ -3838,7 +4076,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const wasGrounded = player.onGround;
     // 2. Player Movement (Keyboard + Mobile Virtual Joystick + Biome Ice/Low-G!)
     const kbMv = (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) - (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0);
-    const mv = kbMv !== 0 ? kbMv : touchState.moveX;
+    const mv = kbMv || pad.move || touchState.moveX;
     if (player.dashTimer > 0) {
       player.dashTimer -= dt; player.vx = player.dashDir * 340; player.vy = 0;
       if (Math.random() < 0.75) ghosts.push({ x: player.x, y: player.y, facing: player.facing, life: 0.18 });
@@ -3846,7 +4084,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const accel = (player.onGround ? 1400 * biome.frictionMul : 900);
       const tvx = mv * st.moveSpeed * (curRoom.stage ? 1.25 : 1);
       player.vx = player.vx < tvx ? Math.min(tvx, player.vx + accel * dt) : Math.max(tvx, player.vx - accel * dt);
-      if (player.canFly && (keys["Space"] || keys["KeyW"] || keys["ArrowUp"]) && !player.onGround && player.vy > -110) {
+      if (player.canFly && (pad.jump || keys["Space"] || keys["KeyW"] || keys["ArrowUp"]) && !player.onGround && player.vy > -110) {
         player.vy = Math.max(-130, player.vy - 520 * dt);
         if (Math.random() < 0.45) burstParticles(player.x, player.y - 2, "#8ce8ff", 2, 45);
       } else {
@@ -4085,7 +4323,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
       eggs[i].x += (pt.x - eggs[i].x) * Math.min(1, dt * 11); eggs[i].y += (pt.y - eggs[i].y) * Math.min(1, dt * 11);
     }
 
-    if (touchState.enabled && curRoom.enemies.length > 0) {
+    if (pad.active) aimPad();
+    else if (touchState.enabled && curRoom.enemies.length > 0) {
       const best = touchTarget();
       player.aimAngle = Math.atan2(best.y - (player.y - 24), best.x - player.x);
       player.facing = best.x >= player.x ? 1 : -1;
@@ -4106,7 +4345,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       player.animState = "idle"; player.animTime += dt * 7;
     }
 
-    if ((mouse.down || touchState.fire || pendingShot>0) && player.fireCd <= 0) {
+    if ((mouse.down || pad.fire || touchState.fire || pendingShot>0) && player.fireCd <= 0) {
       pendingShot=0;
       player.fireCd = st.fireInterval * (inFever ? 0.72 : 1.0);
       fireActiveWeapon();
@@ -5323,7 +5562,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
       const wallY = groundAt(sx);
       ctx.fillStyle = Math.sin(time * 6) > 0 ? "#ffe36e" : "#ff1e97";
       if (curRoom.cleared && curRoom.secretWall.target) {
-        drawPillLabel(touchState.enabled ? "炸弹 · 裂墙" : "[G] 裂墙", curRoom.secretWall.side === "L" ? 30 : W - 30, (touchState.enabled ? Math.min(wallY-47,view.y+view.h*.43) : wallY-47), "#ffe36e");
+        drawPillLabel(touchState.enabled ? "炸弹 · 裂墙" : pad.active ? "[B] 裂墙" : "[G] 裂墙", curRoom.secretWall.side === "L" ? 30 : W - 30, (touchState.enabled ? Math.min(wallY-47,view.y+view.h*.43) : wallY-47), "#ffe36e");
       }
       ctx.fillRect(sx, wallY - 26, 5, 2); ctx.fillRect(sx + 1, wallY - 22, 3, 2); ctx.fillRect(sx, wallY - 17, 5, 2);
     }
@@ -6019,7 +6258,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
     if (player.invuln > 0 && player.dashTimer <= 0 && Math.floor(time * 12) % 2 === 0) ctx.globalAlpha = 1 - prefs.flash * 0.0045;
     ctx.drawImage(pose, drawX, drawY);
     ctx.globalAlpha = 1;
-    if (canPlay() && !touchState.enabled) { const mx = Math.round(mouse.x), my = Math.round(mouse.y); ctx.fillStyle = "#35e6ff"; ctx.fillRect(mx - 5, my, 3, 1); ctx.fillRect(mx + 3, my, 3, 1); ctx.fillRect(mx, my - 5, 1, 3); ctx.fillRect(mx, my + 3, 1, 3); ctx.fillStyle = "#ff1e97"; ctx.fillRect(mx, my, 1, 1); }
+    if (canPlay() && !touchState.enabled) { const point=pad.active ? padPoint() : mouse; const mx = Math.round(point.x), my = Math.round(point.y); ctx.fillStyle = "#35e6ff"; ctx.fillRect(mx - 5, my, 3, 1); ctx.fillRect(mx + 3, my, 3, 1); ctx.fillRect(mx, my - 5, 1, 3); ctx.fillRect(mx, my + 3, 1, 3); ctx.fillStyle = "#ff1e97"; ctx.fillRect(mx, my, 1, 1); }
   }
 
   let renderShakeX = 0, renderShakeY = 0;

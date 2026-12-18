@@ -714,6 +714,11 @@
       box-shadow:0 4px 15px #060411b0; cursor:pointer; display:flex; align-items:center; gap:8px;
     }
     #action-key { color:#0b1720; background:#7cffde; font:900 15px/25px system-ui; border-radius:4px; padding:0 8px; }
+    #stage-wrap:not(:has(#touch-controls.active)) #action-prompt { pointer-events:none; cursor:default; }
+    .gamepad .pad-selected { outline:3px solid #7cffde !important; outline-offset:2px; }
+    .gamepad .draft-card.pad-selected { border-color:#7cffde !important; background:#102739; }
+    .gamepad #game { cursor:none; }
+    .gamepad .keys-only, body:not(.gamepad) .pad-only { display:none; }
     #action-prompt::after { content:""; position:absolute; left:50%; top:100%; margin-left:-7px; border:7px solid transparent; border-top-color:#7cffde; }
     #action-prompt:hover, #action-prompt:focus-visible { background:#183737; outline:2px solid white; }
     #stage-wrap:has(#vn-box.show,#draft-modal.show,#run-card-overlay.show,#overlay:not(.hidden)) :is(#hud,#action-prompt) {visibility:hidden;}
@@ -808,7 +813,7 @@
               <span>🪙 <b id="res-coins">15</b></span>
               <span>🔑 <b id="res-keys">1</b></span>
               <span>💣 <b id="res-bombs">3</b></span>
-              <button id="btn-hatch" aria-label="立即孵化宠蛋" disabled>🥚 <b id="res-eggs">0</b> H</button>
+              <button id="btn-hatch" aria-label="立即孵化宠蛋" disabled>🥚 <b id="res-eggs">0</b> <span id="hatch-key">H</span></button>
             </div>
             <div class="mini-bars">
               <div class="meter"><div class="meter-lbl" id="dash-label">冲刺 Shift</div><div class="meter-track"><div id="dash-bar"></div></div></div>
@@ -901,15 +906,22 @@
         </div>
         <div class="guide-grid">
           <div class="guide-box">
-            <b>🎮 核心操作</b><br/>
+            <div class="pad-only">
+              <b>手柄操作</b><br/>
+              左摇杆移动，下拉穿平台。右摇杆瞄准，按住 <b>RT</b> 开火。<br/>
+              <b>A</b> 跳跃，<b>LT</b> 冲刺，<b>RB</b> 交互，可在射击时操作机关。<br/>
+              <b>LB</b> 换枪，<b>Y</b> 大招，<b>B</b> 炸弹，<b>X</b> 孵化。<br/>
+              <b>Start</b> 暂停，方向键选择，<b>A</b> 确认，<b>B</b> 返回。
+            </div>
+            <div class="keys-only"><b>🎮 核心操作</b><br/>
             • <b>A / D</b> 移动，<b>Space</b> 跳跃 / 二段跳（S+Space 下落穿透平台）<br/>
             • <b>鼠标左键</b> 瞄准开火，<b>Shift / 右键</b> 无敌冲刺穿激光与弹幕<br/>
             • <b>1–6 / 滚轮</b> 切 6 把武器，<b>R</b> 释放武器大招，<b>G</b> 扔炸弹<br/>
-            • 靠近人物或物品后按 <b>E</b> 或点头顶提示。<b>H / 点宠蛋</b> 立即孵化，留到清房可强化孵化一枚。
+            • 靠近后按 <b>E / 鼠标侧键</b> 交互，射击时也可拉闸。触屏点提示。<b>H</b> 孵化，清房可强化孵化一枚。</div>
           </div>
           <div class="guide-box">
             <b>🗺️ 地牢探索目标</b><br/>
-            • 跟着薄荷绿门框找领主。左右门直接走入，上下门靠近后按 <b>E</b> 或点「进门」。有绿箭头时站上去跳到上门，也可借平台或货梯上楼。<br/>
+            • 跟着薄荷绿门框找领主。左右门直接走入，上下门靠近后按 <b class="keys-only">E</b><b class="pad-only">RB</b><span class="keys-only"> 或点触屏「进门」</span>。有绿箭头时站上去跳到上门，也可借平台或货梯上楼。<br/>
             • 清房后点<b>小地图</b>传送。金色小箱标记第一层未取补给，暂停可选「返回」<br/>
             • 战斗房分两波，每清 2 间可选强化。击败精英或打掉领主一格血条，护盾 +1。领主与精英会抵抗连续爆发。
           </div>
@@ -995,6 +1007,7 @@
           <button class="mini-btn" id="pause-settings">音画与操作</button></div>
         <h2 id="pause-location"></h2>
         <div id="pause-route"></div>
+        <p class="pad-only">右摇杆瞄准 · RT 开火 · RB 交互 · LT 冲刺 · LB 换枪 · A 跳跃 · Y 大招 · B 炸弹 · X 孵化</p>
         <div id="pause-stats"></div>
         <div id="pause-returns"></div>
         <details id="equipment">
@@ -1089,6 +1102,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>天赋与档案
             </button>
           </div>
+          <div class="pad-only" style="font-size:13px;color:#8fffe3">方向键选择　A 确认　B 返回</div>
           <div id="menu-note" role="status"></div>
         </div>
         <section id="menu-modes" hidden aria-labelledby="mode-heading">
@@ -1127,6 +1141,6 @@
   <script src="./street-art.js?v=0398a7c2b48a"></script>
   <script src="./hero-pose.js?v=a97ef522f411"></script>
   <script src="./combat-fx.js?v=6ec5a8045f61"></script>
-  <script src="./game.js?v=9190c451ec15"></script>
+  <script src="./game.js?v=b848c130f6a3"></script>
 </body>
 </html>
