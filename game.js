@@ -135,7 +135,8 @@
     props: new Image(), shrines: new Image(), tiles: new Image(),
     biomeTiles: new Image(),
     dzyNpc: new Image(), iskNpc: new Image(), luojiuyueNpc: new Image(), dzyStory: new Image(),
-    bg_neon_bar: new Image(), bg_district: new Image(), bg_reactor: new Image(),
+    bg_arrivals: new Image(), bg_fallen: new Image(), bg_crossings: new Image(), bg_finales: new Image(),
+    bg_prologue: new Image(), bg_neon_bar: new Image(), bg_district: new Image(), bg_reactor: new Image(),
     bg_cryo: new Image(), bg_lust: new Image(), bg_envy: new Image(), bg_astral: new Image(), bg_club: new Image(),
   };
   let titleScene, titleSince;
@@ -206,6 +207,11 @@
   loadImg("iskNpc", "./assets/cameos/isk_npc.png");
   loadImg("luojiuyueNpc", "./assets/cameos/luojiuyue_npc.png");
   loadImg("dzyStory", "./assets/dzy_story_sheet.png");
+  loadImg("bg_arrivals", "./assets/arrivals.webp");
+  loadImg("bg_fallen", "./assets/fallen.webp");
+  loadImg("bg_crossings", "./assets/crossings.webp");
+  loadImg("bg_finales", "./assets/finales.webp");
+  loadImg("bg_prologue", "./assets/prologue.webp");
   loadImg("bg_neon_bar", "./assets/bg_f1_neon.png");
   loadImg("bg_district", "./assets/bg_f1_district.png");
   loadImg("bg_reactor", "./assets/bg_f2_reactor.png");
@@ -535,7 +541,9 @@
     if (destination === "practice") return resetGame(1, false);
     setMode(false);
     if (destination === "resume") return resumeFloor();
-    beginRun(false);
+    if (Story.save.seenIntro) return beginRun(false);
+    mainMenu();
+    startAdventure();
   }
 
   // ── Dzy's Bar Permanent Hub Upgrades & Memory Archives Modal ──────────────
@@ -546,6 +554,8 @@
     tabUpg.classList.toggle("active", tab === "upg");
     tabArch.classList.toggle("active", tab === "arch");
     $("tab-sins").classList.toggle("active", tab === "sins");
+    $("tab-film").hidden=elOverlay.classList.contains("hidden");
+    $("tab-film").classList.toggle("active",tab==="films");
     renderHubContent();
     elHubModal.classList.add("show");
   }
@@ -604,6 +614,7 @@
     const sv = Story.save;
     if (elHubCrys) elHubCrys.textContent = String(sv.crystals);
     if (elArchCnt) elArchCnt.textContent = `${sv.archives.length}/${Story.ARCHIVE_FILES.length}`;
+    if (hubTab === "films") return renderTheater(sv);
     if (hubTab === "sins") return renderCollection(sv);
     if (hubTab === "upg") {
       elHubContent.innerHTML = `<div class="upg-grid">${Story.UPGRADE_DEFS.map((u) => {
@@ -708,6 +719,7 @@
     elRunCard.classList.add("show");
     updateGuidance();
     syncHud();
+    return end.id;
   }
 
   let bossWarning = false;
@@ -1226,6 +1238,10 @@
           elToast.classList.remove("show");
           cutinTimer = toastTimer = 0;
         });
+        if (screenChapters("in"+floor.floorNum)) {
+          elBossCutin.classList.remove("show");
+          cutinTimer=0;
+        }
       }
     }
     nextDoor = routeToBoss();
@@ -2680,7 +2696,12 @@
     }
     routeIdle = 0;
     if (action.target === floorPortal && tutState) return exitTutorial();
-    if (action.target === floorPortal) { startFloor(floor.floorNum + 1, true); return; }
+    if (action.target === floorPortal) {
+      const from=floor.floorNum;
+      startFloor(from+1,true); // Save the new floor before showing the journey.
+      screenChapters("road"+from);
+      return;
+    }
     if (action.side) { enterRoom(action.target.key, action.side); return; }
     if (action.target === curRoom.piano) {
       curRoom.piano.playingDemo = true; curRoom.piano.showIdx = 0; curRoom.piano.showTimer = 0.2; curRoom.piano.step = 0;
@@ -3013,6 +3034,7 @@
 
   function refreshInputLabels() {
     const touch=touchState.enabled;
+    prologue.input(pad.active,touch);
     $("dash-label").textContent=pad.active ? "冲刺 LT" : touch ? "冲刺" : "冲刺 Shift";
     $("skill-label").textContent=pad.active ? "大招 Y" : touch ? "大招" : "大招 R";
     $("action-key").textContent=pad.active ? "RB" : touch ? "点按" : "E";
@@ -3171,6 +3193,11 @@
     const direction=nav && !pad.nav ? nav : 0;
     pad.nav=nav;
     const move=i=>Number(pressed(i) || direction===i);
+    if (prologue.active) {
+      if (pressed(1) || pressed(9)) prologue.finish();
+      else if (pressed(0)) prologue.toggle();
+      return;
+    }
     if (elOverlay.inert) return;
     const root=padMenu();
     if (root) {
@@ -3267,6 +3294,18 @@
   }
 
   window.addEventListener("keydown", (e) => {
+    if (prologue.active) {
+      if (e.code==="Tab") {
+        e.preventDefault();
+        (document.activeElement===$("film-pause") ? $("film-skip") : $("film-pause")).focus();
+      } else if (e.code==="Escape" || e.code==="Space") {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.code==="Escape" || e.target===$("film-skip")) prologue.finish();
+        else prologue.toggle();
+      }
+      return;
+    }
     if (elOverlay.inert) return;
     if (!$("settings").hidden) {
       if (e.code === "Escape" && !e.repeat) closeSettings();
@@ -3462,8 +3501,98 @@ ${wp.skillName} · ${wp.skillDesc}`;
     requestAnimationFrame(rise);
   }
 
+  const chapters=window.PrideFilms.catalog;
+  // The original game state (dialogue, reward choice or result) already exists
+  // behind the film. No replay, skip or callback is allowed to settle it again.
+  function screenChapters(...ids) {
+    if (Story.practice || prologue.active) return false;
+    const queue=ids.map(id=>chapters.find(f=>f.id===id))
+      .filter(f=>f && !Story.save.films.includes(f.id));
+    if (!queue.length) return false;
+    Story.save.films.push(...queue.map(f=>f.id));
+    Story.persist();
+    if (!prefs.films) return false;
+    markPadItem(null);
+    pad.root=null;
+    const next=()=>{
+      clearKeys();
+      if (queue.length) prologue.play(next,queue.shift());
+    };
+    prologue.input(pad.active,touchState.enabled);
+    next();
+    return true;
+  }
+
+  function renderTheater(save) {
+    // Older profiles predate the theater. Only unlock what progress proves.
+    const known=f=>save.films.includes(f.id) || (f.kind==="ending" ? save.endings.includes(f.id)
+      : f.kind==="road" ? save.archives.includes("file_0"+(f.i+3))
+      : save.defeated.includes(f.i+1));
+    const all=[{id:"intro",title:"弑王之夜",color:"#ff80ac",kind:"intro",duration:33},...chapters];
+    const types={intro:"序章",in:"登场",out:"落幕",road:"旅途",ending:"终章"};
+    const cards=all.map(f=>{
+      const open=f.id==="intro" || known(f);
+      const floorTag=f.kind==="intro" || f.kind==="ending" ? "" : "F"+(f.i+1)+" · ";
+      return '<button type="button" style="--accent:'+(open?f.color:"#847e99")+'" '+
+        (open?'data-film="'+f.id+'"':'disabled')+'><span>'+floorTag+types[f.kind]+
+        (open?'　'+Math.round(f.duration)+' 秒':'')+'</span><b>'+(open?'▷ '+f.title:'尚未解锁')+'</b></button>';
+    });
+    elHubContent.innerHTML='<h3 class="sin-section">剧情回看　'+(1+chapters.filter(known).length)+
+      ' / 21　·　正式冒险解锁，回看不改变存档</h3><div class="film-list">'+cards.join("")+'</div>';
+    for (const button of elHubContent.querySelectorAll("[data-film]")) {
+      button.onclick=()=>{
+        if (button.dataset.film==="intro") return playPrologue(false);
+        const f=chapters.find(item=>item.id===button.dataset.film);
+        if (!f || !known(f) || prologue.active) return;
+        clearKeys();
+        CyberAudio.unlock();
+        prologue.input(pad.active,touchState.enabled);
+        prologue.play(()=>button.focus({preventScroll:true}),f);
+      };
+    }
+  }
+
+  // Title replays never write to the campaign. Remember a complete viewing
+  // until the player actually asks for a new run.
+  let watchedPrologue=false;
+  function launchAdventure() {
+    if (!Story.save.seenIntro) {
+      Story.save.seenIntro=true;
+      Story.persist();
+    }
+    leaveTitle(()=>beginRun(false));
+  }
+  function playPrologue(launch) {
+    if (!assetsReady || elOverlay.inert) return;
+    if (handheld && portrait.matches && landscapeMode===null) enterLandscape();
+    CyberAudio.unlock();
+    clearKeys();
+    markPadItem(null);
+    elOverlay.inert=true;
+    elOverlay.classList.add("remembering");
+    prologue.input(pad.active,touchState.enabled);
+    prologue.play(completed=>{
+      if (completed) watchedPrologue=true;
+      elOverlay.classList.remove("remembering");
+      elOverlay.inert=false;
+      titleSince=performance.now();
+      if (launch) launchAdventure();
+      else elHubContent.querySelector('[data-film="intro"]').focus({preventScroll:true});
+    });
+  }
+  $("menu-film").onclick=()=>{
+    if (!assetsReady || elOverlay.inert) return;
+    if (handheld && portrait.matches && landscapeMode===null) enterLandscape();
+    openHub("films");
+    elHubContent.querySelector('[data-film="intro"]').focus();
+  };
+  $("tab-film").onclick=()=>openHub("films");
+  function startAdventure() {
+    if (!Story.save.seenIntro && !watchedPrologue) return playPrologue(true);
+    launchAdventure();
+  }
   function requestAdventure() {
-    if (!Story.save.checkpoint) return leaveTitle(() => beginRun(false));
+    if (!Story.save.checkpoint) return startAdventure();
     $("replace-modal").hidden = false;
     $("btn-cancel").focus();
   }
@@ -3501,7 +3630,7 @@ ${wp.skillName} · ${wp.skillDesc}`;
   $("btn-dock-trial").onclick = () => leaveTitle(startDockTrial);
   $("btn-replace").onclick = () => {
     $("replace-modal").hidden = true;
-    leaveTitle(() => beginRun(false));
+    startAdventure();
   };
   $("btn-cancel").onclick = () => { $("replace-modal").hidden = true; };
   btnTraining.onclick = () => leaveTitle(() => {
@@ -3551,8 +3680,9 @@ ${wp.skillName} · ${wp.skillDesc}`;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const combatFX = createCombatFX(reduceMotion);
   const defaults = { music: 65, sfx: 80, shake: reduceMotion ? 0 : 55, flash: reduceMotion ? 0 : 65,
-    light: true, touch: ("ontouchstart" in window || navigator.maxTouchPoints > 0) && window.innerWidth <= 1080 };
+    light: true, films:true, touch: ("ontouchstart" in window || navigator.maxTouchPoints > 0) && window.innerWidth <= 1080 };
   const prefs = { ...defaults };
+  const prologue = createPrologue($("prologue"), IMGS, reduceMotion, prefs, ms=>titleScene.idle(ms));
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey) || "{}");
     for (const [key, value] of Object.entries(defaults)) {
@@ -3914,7 +4044,8 @@ ${wp.skillName} · ${wp.skillDesc}`;
     const credited = creditOnce("boss", 25);
     if (floor.floorNum < 6 && eggs.length) hatchOneEgg(true);
     if (floor.floorNum === 6) {
-      showRunCard(true);
+      const ending=showRunCard(true);
+      screenChapters("out6",ending);
       return;
     }
     player.hp = Math.min(player.maxHp, player.hp + 2);
@@ -3927,11 +4058,13 @@ ${wp.skillName} · ${wp.skillDesc}`;
       floorPortal = { x: W / 2, y: FLOOR_Y };
       showToast(credited ? "原罪领主击破！+25💎 原罪结晶" : "原罪领主击破 · 本层结晶已领取", `靠近中央传送门，${touchState.enabled ? "点「进入」" : actionHint()}前往第 ${floor.floorNum + 1} 层。`);
     }, post.choices);
+    screenChapters("out"+floor.floorNum);
     syncHud();
   }
 
   function update(dt) {
     pollGamepad();
+    if (prologue.active) return;
     step(dt);
     if (canPlay()) {
       const waiting = curRoom.cleared && !tutState && player.onGround && Math.abs(player.vx)<1 &&
@@ -6307,6 +6440,12 @@ ${wp.skillName} · ${wp.skillDesc}`;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    if (prologue.active) {
+      pollGamepad();
+      prologue.frame(dt);
+      requestAnimationFrame(frame);
+      return;
+    }
     if (assetsReady && !reduceMotion && !elOverlay.inert && !elOverlay.classList.contains("hidden")) {
       titleScene.idle(Math.max(0, now - titleSince));
     }

@@ -798,6 +798,35 @@
       #overlay .menu-tools .menu-link { padding:.4em .5em; font-size:11px; }
       #stage-wrap #hud #btn-pause, #btn-tut-skip { min-height:27px; }
     }
+    #overlay.remembering :is(.title-main,.menu-tools) { visibility:hidden; }
+    #prologue {
+      position:absolute; inset:0; z-index:36; overflow:hidden;
+      font-family:system-ui,"Microsoft YaHei",sans-serif; color:#fff;
+    }
+    #prologue canvas { width:100%; height:100%; display:block; }
+    #prologue .subtitles {
+      position:absolute; bottom:6%; width:100%; padding:0 3%;
+      text-align:center; pointer-events:none; text-shadow:0 2px 5px #050317,0 0 12px #000;
+    }
+    #prologue small { font-size:clamp(11px,1.33cqw,25px); font-weight:650; color:#ffc6ce; letter-spacing:.2em; }
+    #prologue p { margin-top:.56cqw; font-size:clamp(13px,2.13cqw,42px); font-weight:600; letter-spacing:.05em; line-height:1.4; }
+    #prologue .film-controls { position:absolute; right:2.2%; top:3%; display:flex; gap:.6cqw; }
+    #prologue button {
+      font:600 clamp(11px,1.1cqw,19px) system-ui; color:#fff; padding:.52em .96em;
+      background:#080619a8; border:1px solid #ffffff45; border-radius:4px; cursor:pointer; min-height:32px;
+    }
+    #prologue button:is(:hover,:focus-visible) { background:#26172f; border-color:#ffc6ce; }
+    #prologue::after { content:""; position:absolute; bottom:0; left:0; width:100%; height:3px;
+      transform:scaleX(var(--played,0)); transform-origin:left; background:#f35187; }
+    #stage-wrap:has(#prologue:not([hidden])) > :not(#overlay,#prologue) { visibility:hidden; }
+    .film-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .film-list button { border:1px solid #fffaef25; color:#fff8ee; background:#161429;
+      text-align:left; padding:10px 12px; border-radius:5px; cursor:pointer; line-height:1.4; }
+    .film-list button:not(:disabled):is(:hover,:focus-visible) { border-color:var(--accent); background:#29213e; }
+    .film-list button:disabled { color:#8a849e; cursor:default; }
+    .film-list span { display:block; font-size:10px; color:var(--accent); letter-spacing:.08em; margin-bottom:4px; }
+    .film-list b { font-size:13px; }
+    @container stage (width < 550px) { .film-list { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   </style>
 </head>
 <body>
@@ -966,6 +995,7 @@
         <div class="hub-tabs">
           <button class="hub-tab active" id="tab-upg">💎 永久天赋</button>
           <button class="hub-tab" id="tab-sins">✦ 权柄与结局</button>
+          <button class="hub-tab" id="tab-film">剧场</button>
           <button class="hub-tab" id="tab-arch">💿 傲慢记忆档案 (<span id="arch-cnt">1/7</span>)</button>
         </div>
         <div id="hub-content"></div>
@@ -1057,6 +1087,7 @@
         </div>
         <div class="toggles">
           <label><input id="opt-light" type="checkbox">动态光照</label>
+          <label><input id="opt-films" type="checkbox">关卡动画</label>
           <label><input id="opt-touch" type="checkbox">触屏操作</label>
           <button class="mini-btn" id="reset-settings">恢复默认</button>
         </div>
@@ -1116,12 +1147,23 @@
         </section>
       </div>
       <div class="menu-tools">
+        <button class="menu-link" id="menu-film" aria-label="剧场 · 重看剧情">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l14-8z"/></svg>剧场
+        </button>
         <button class="menu-link" id="menu-display" hidden></button>
         <button class="menu-link" id="menu-settings" aria-label="音画与操作设置">
           <svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>设置
         </button>
       </div>
     </div>
+    <section id="prologue" role="dialog" aria-modal="true" aria-label="序章 · 弑王之夜" hidden>
+      <canvas width="1280" height="720" aria-hidden="true"></canvas>
+      <div class="subtitles" aria-live="polite" aria-atomic="true"><small></small><p></p></div>
+      <div class="film-controls">
+        <button id="film-pause"></button>
+        <button id="film-skip" aria-label="跳过序章"></button>
+      </div>
+    </section>
   </div>
 
   <div id="rotate-tip">
@@ -1132,15 +1174,17 @@
     </button>
     <span>点击后将手机向左横放</span>
   </div>
-  <script src="./audio.js?v=499586d48cec"></script>
-  <script src="./story.js"></script>
+  <script src="./audio.js?v=93a4925b349d"></script>
+  <script src="./story.js?v=ae98acf1a60e"></script>
   <script src="./souvenirs.js?v=cfa68de1d348"></script>
   <script src="./dungeon.js?v=383a63aca099"></script>
   <script src="./boss-art.js"></script>
   <script src="./title-scene.js"></script>
+  <script src="./chapters.js?v=a28831f3cd90"></script>
+  <script src="./prologue.js?v=9ce9f10c7b81"></script>
   <script src="./street-art.js?v=0398a7c2b48a"></script>
   <script src="./hero-pose.js?v=a97ef522f411"></script>
   <script src="./combat-fx.js?v=6ec5a8045f61"></script>
-  <script src="./game.js?v=b848c130f6a3"></script>
+  <script src="./game.js?v=704a6cf3899f"></script>
 </body>
 </html>

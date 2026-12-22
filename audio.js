@@ -3,7 +3,7 @@ window.CyberAudio = (() => {
   let ctx = null;
   let sfxEnabled = true;
   let bgmEnabled = true;
-  let bgmTimer = null;
+  let bgmTimer = null, film = false;
   let bgmTrack = "club";
   let bgmStep = 0;
   let musicBus, effectsBus, musicVolume = 0.65, effectsVolume = 0.8;
@@ -174,7 +174,7 @@ window.CyberAudio = (() => {
     if (bgmTimer) clearInterval(bgmTimer);
     const t = TRACKS[bgmTrack] || TRACKS.club;
     bgmTimer = setInterval(() => {
-      if (!bgmEnabled || !musicVolume || !ctx || ctx.state !== "running") return;
+      if (film || !bgmEnabled || !musicVolume || !ctx || ctx.state !== "running") return;
       const st = bgmStep % 16;
       const b = t.bass[st], l = t.lead[st];
       if (mood === "danger" && st % 8 === 2) bgmKick(0.045);
@@ -194,6 +194,52 @@ window.CyberAudio = (() => {
     get enabled() { return sfxEnabled; },
     get bgmEnabled() { return bgmEnabled; },
     get mood() { return mood; },
+    // The prologue uses short, frame-cued notes. No score timers survive a skip.
+    setFilm(on) { film=on; },
+    filmBeat(beat,shot) {
+      const bass=[73.42,58.27,55,55,49,46.25,73.42,87.31,73.42][shot];
+      if (shot===3 || (shot===6 && beat%4)) return;
+      if (beat%4===0) {
+        bgmNote(bass,1.78,"triangle",.105,420);
+        bgmNote(bass*1.5,1.7,"sine",.046,580);
+      }
+      if (shot===2 || shot===4) bgmKick(.065);
+      if (shot!==4) {
+        const note=[4,6,8,9,6,4.7568,3,6][beat%8];
+        bgmNote(bass*note,.74,"sine",beat%2 ? .012 : .035);
+      }
+      if (shot===0 || shot>=6) noise(.72,.009);
+    },
+    filmCue(shot) {
+      if (shot===1 || shot===2) tone(170,.46,"triangle",.09,48);
+      if (shot===4) { noise(.25,.08); tone(370,.5,"sawtooth",.06,36); }
+      if (shot===5) { noise(.8,.045); tone(196,.8,"sine",.08,46); }
+      if (shot===6) { noise(.55,.07); tone(115,.5,"sine",.12,27); }
+      if (shot===8) { noise(.09,.04); tone(880,.07,"triangle",.04,330); }
+    },
+    chapterBeat({kind,i},beat,shot) {
+      const end=kind==="ending", defeat=kind==="out";
+      const base=end ? [65.41,46.25,73.42][i] : [55,46.25,65.41,73.42,51.91,61.74][i];
+      const chord=end && i!==1 ? [4,5,6,8,10,8,6,5] : [4,3,4.7568,6,8,6,4.7568,3];
+      if (beat%4===0) {
+        bgmNote(base,1.8,"triangle",.094,520);
+        bgmNote(base*1.5,1.5,"sine",.041,670);
+      }
+      if (kind==="in" || (kind==="road" && beat%2===0)) bgmKick(.052);
+      const offset=defeat ? 7-beat%8 : (beat+i+shot*2)%8;
+      bgmNote(base*chord[offset],.76, i===1?"triangle":"sine",.035);
+      if (end && shot>=3 && beat%2===0) bgmNote(base*chord[offset]*1.5,1.1,"sine",.022);
+    },
+    chapterCue({kind,i},shot) {
+      if (kind==="out") { noise(.35,.07);tone(210,.49,"triangle",.095,34); }
+      else if (kind==="in" && shot) {
+        const high=[247,147,740,554,415,330][i];
+        tone(high,.63,"triangle",.075,high/4);
+        noise(.19,.041);
+      } else if (kind==="road") { noise(.57,.025); tone(170,.25,"sine",.038,340); }
+      else if (kind==="ending") tone([523,392,659][i],.68,"sine",.048);
+    },
+    filmSeal(i) { tone([294,349,440,523,587,698][i],.32,"sine",.068); },
     setMood(next) { mood = next; },
     setWarning(on) { if (warning !== on) { warning = on; updateMix(); } },
     setDucked(on) { if (duck !== on) { duck = on; updateMix(); } },

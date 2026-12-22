@@ -10,6 +10,7 @@ window.PrideStory = (() => {
     clears: 0,
     seenTutorial: false,
     seenIntro: false,
+    films: [],
     upgrades: {
       maxHp: 0,
       crit: 0,
@@ -38,6 +39,7 @@ window.PrideStory = (() => {
         ...structuredClone(DEFAULT_SAVE),
         ...parsed,
         defeated: [...new Set([...unlocked, ...unique(parsed.defeated, n => Number.isInteger(n) && n >= 1 && n <= 6)])],
+        films: unique(parsed.films, id => typeof id==="string" && /^(?:(?:in|out)[1-6]|road[1-5]|sovereign|crown|seventh_dawn)$/.test(id)),
         endings: unique(parsed.endings, id => ["sovereign", "crown", "seventh_dawn"].includes(id)),
         marks: [...new Set([...unique(parsed.marks, validMark), ...current])],
         challengeWins: Number.isSafeInteger(parsed.challengeWins) && parsed.challengeWins > 0 ? parsed.challengeWins : 0,
